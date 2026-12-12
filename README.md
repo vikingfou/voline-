@@ -103,11 +103,13 @@ modèle généraliste quand un modèle de qualité sera identifié.
 ```
 main.py                    la conversation
 telecharger_modele.py      télécharge le cerveau GGUF
+construire_corpus.py       assemble le corpus d'entraînement
+entrainement/              les échanges qui apprendront à VOLINE à parler
 voline/configuration.py    lecture de config.json
 voline/personnalite.py     le caractère de VOLINE
 voline/moteur.py           chargement du GGUF et génération
 voline/memoire.py          mémoire persistante (JSON)
-tests/                     16 tests automatisés
+tests/                     tests automatisés
 ```
 
 `data/` (cerveau + mémoire) n'est pas versionné : tout ce que VOLINE
