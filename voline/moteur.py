@@ -45,7 +45,7 @@ class Moteur:
             n_ctx=int(config.get("contexte", 4096)),
             n_threads=int(config.get("threads", 0)) or None,
             n_gpu_layers=int(config.get("gpu_couches", -1)),
-            verbose=False,
+            verbose=bool(config.get("bavardage", False)),
         )
         self.prompt_systeme = prompt_systeme
         self.config = config
