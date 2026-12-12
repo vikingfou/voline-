@@ -48,6 +48,7 @@ class TestMoteur(unittest.TestCase):
             kwargs = classe_llm.call_args.kwargs
             self.assertEqual(kwargs["model_path"], chemin)
             self.assertEqual(kwargs["n_ctx"], 512)
+            self.assertEqual(kwargs["n_gpu_layers"], -1)
             self.assertEqual(kwargs["n_threads"], 2)
 
             reponse = moteur.generer(

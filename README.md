@@ -68,6 +68,27 @@ Pendant la conversation :
 | `max_reponse` | 512 | longueur maximale d'une réponse |
 | `nb_echanges_memoire` | 8 | échanges récents dont VOLINE se souvient |
 | `threads` | 0 | 0 = laisser Python choisir |
+| `gpu_couches` | -1 | -1 = tout envoyer sur le GPU (carte NVIDIA avec version CUDA de llama-cpp-python) ; 0 = processeur uniquement |
+
+## Carte graphique NVIDIA (fortement recommandé)
+
+Avec une carte NVIDIA, installe la version CUDA de llama-cpp-python :
+VOLINE tourne alors sur le GPU, 10 à 20 fois plus vite.
+
+1. Vérifie ton pilote : `nvidia-smi` (le numéro « CUDA Version » en
+   haut à droite indique ce que ton pilote accepte)
+2. Installe la version adaptée :
+   - CUDA Version ≥ 12.4 → wheel de la release `v0.3.37-cu124`
+   - CUDA Version ≥ 11.8 → wheel de la release `v0.3.37-cu118`
+   Par exemple :
+   ```
+   pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.37-cu124/llama_cpp_python-0.3.37-py3-none-win_amd64.whl
+   ```
+3. Laisse `"gpu_couches": -1` dans config.json (défaut).
+   Sur une machine sans GPU, cette valeur est ignorée : VOLINE
+   repasse automatiquement sur le processeur.
+
+Un 3B Q4_K_M tient entièrement dans la mémoire vidéo d'une RTX 3060 (12 Go).
 
 ## Changer de cerveau
 

@@ -20,6 +20,7 @@ DEFAUTS = {
     "max_reponse": 512,
     "nb_echanges_memoire": 8,
     "threads": 0,
+    "gpu_couches": -1,
 }
 
 
