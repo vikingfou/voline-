@@ -60,7 +60,22 @@ class Scolarite:
         return list(LECONS.keys())
 
     def numero_prochaine_lecon(self, matiere: str) -> int:
-        return self.progres.get(matiere, 0)
+        """Numéro de la prochaine leçon (ancien format entier accepté)."""
+        etat = self.progres.get(matiere, 0)
+        if isinstance(etat, dict):
+            return etat.get("lecon", 0)
+        return etat
+
+    def mot_de_depart(self, matiere: str) -> int:
+        """Index du prochain mot à enseigner dans cette leçon."""
+        etat = self.progres.get(matiere, 0)
+        if isinstance(etat, dict):
+            return etat.get("mot", 0)
+        return 0
+
+    def _enregistrer_position(self, matiere: str, lecon: int, mot: int):
+        self.progres[matiere] = {"lecon": lecon, "mot": mot}
+        self._ecrire_progres()
 
     def programme_termine(self, matiere: str) -> bool:
         return self.numero_prochaine_lecon(matiere) >= len(LECONS[matiere])
@@ -103,14 +118,18 @@ class Scolarite:
                      "Voline connaît toutes les leçons.")
             return None
         lecon = lecons[numero]
+        debut = self.mot_de_depart(matiere)
         appris = []
+        self.stop_demande = False
 
         afficher(f"\n── Leçon {numero + 1} : {lecon['titre']} ──")
+        if debut > 0:
+            afficher(f"(on reprend au mot {debut + 1} de cette leçon)")
         self._dire(afficher,
                    f"Bonjour Voline ! Aujourd'hui : {lecon['titre'].lower()}. "
                    + lecon["regle"])
 
-        for mot, definition in lecon["mots"]:
+        for mot, definition in lecon["mots"][debut:]:
             self._dire(afficher, self._lecon_du_mot(mot, definition))
             self.discussion.apprentissage.apprendre_definition(
                 mot, definition, origine="ecole")
@@ -123,8 +142,11 @@ class Scolarite:
         self._dire(afficher,
                    f"Question de révision, Voline : {lecon['question']} "
                    "Tu peux y répondre quand tu seras prête.")
-        self.progres[matiere] = numero + 1
-        self._ecrire_progres()
+        if self.stop_demande:
+            # stop au milieu : on reprendra à ce mot exact
+            self._enregistrer_position(matiere, numero, debut + len(appris))
+        else:
+            self._enregistrer_position(matiere, numero + 1, 0)
         return self._bulletin(matiere, lecon, appris)
 
     def _lecon_du_mot(self, mot: str, definition: str) -> str:

@@ -39,9 +39,13 @@ def principal() -> int:
     print("Matières :")
     matieres = ecole.matieres()
     for numero, matiere in enumerate(matieres, start=1):
-        numero_lecon = ecole.numero_prochaine_lecon(matiere)
-        etat = "programme terminé !" if ecole.programme_termine(matiere) \
-            else f"prochaine leçon : {numero_lecon + 1}"
+        if ecole.programme_termine(matiere):
+            etat = "programme terminé !"
+        else:
+            numero_lecon = ecole.numero_prochaine_lecon(matiere)
+            mot = ecole.mot_de_depart(matiere)
+            etat = (f"leçon {numero_lecon + 1}, reprise au mot {mot + 1}"
+                    if mot else f"prochaine leçon : {numero_lecon + 1}")
         print(f"  {numero}. {matiere}  ({etat})")
     print(f"  tout. toutes les matières, enchaînées")
 

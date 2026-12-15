@@ -115,7 +115,9 @@ class TesterEcole(unittest.TestCase):
         reponses = iter(["stop"])
         bulletin = ecole.faire_lecon("francais", afficher=lambda t: None,
                                      ecouter=lambda t: next(reponses))
-        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)
+        # stop au premier mot : meme lecon, reprise au mot suivant
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
+        self.assertEqual(ecole.mot_de_depart("francais"), 1)
         self.assertIn("Mots appris : 1", bulletin)
 
     def tester_progression_sauvegardee(self):
@@ -171,4 +173,36 @@ class TesterLeconsEnchainees(unittest.TestCase):
             "francais", afficher=lambda t: None,
             ecouter=lambda t: "stop")
         self.assertFalse(fini)
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
+        self.assertEqual(ecole.mot_de_depart("francais"), 1)
+
+
+class TesterRepriseAuMotPres(unittest.TestCase):
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.dossier = self._dossier.name
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def tester_stop_milieu_de_lecon_reprend_au_bon_mot(self):
+        ecole = creer_scolarite(self.dossier)
+        # avance 3 mots puis stop : entre = 2 avances + 1 stop
+        reponses = iter(["", "", "stop"])
+        ecole.faire_lecon("francais", afficher=lambda t: None,
+                          ecouter=lambda t: next(reponses))
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
+        self.assertEqual(ecole.mot_de_depart("francais"), 3)
+        # rien de plus a verifier ici : la suite est teste par la relance
+
+        # relance : la même leçon reprend au 4e mot
+        ecoutés = []
+        bulletin = ecole.faire_lecon(
+            "francais", afficher=lambda t: None,
+            ecouter=lambda t: (ecoutés.append(t) or ""))
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)
+        mots_renseignés = [mot for mot, _ in LECONS["francais"][0]["mots"]]
+        # les 6 mots sont bien tous connus, dont les 3 derniers re-présentés
+        for mot in mots_renseignés:
+            entree = ecole.discussion.connaissances.definition_de(mot)
+            self.assertTrue(entree["definition"], mot)
