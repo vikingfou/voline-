@@ -260,6 +260,15 @@ class TesterLeconsParApi(unittest.TestCase):
         self.assertFalse(fini)
         self.assertTrue(any("Programme termin" in s for s in sorties))
 
+    def tester_fiche_json_avec_titre_et_guillemets_markdown(self):
+        fiche = Scolarite._lire_fiche_json(
+            "```json\n{\"titre\": \"La politesse\", \"mots\": "
+            '[{"mot": "bonjour", "definition": "salutation polie."}]}'
+            "\n```")
+        self.assertEqual(fiche["titre"], "La politesse")
+        self.assertEqual(fiche["mots"],
+                         [("bonjour", "salutation polie")])
+
 
 if __name__ == "__main__":
     unittest.main()

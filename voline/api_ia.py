@@ -95,10 +95,20 @@ def demander(consigne: str, systeme: str = "", config: dict = None,
 
 
 def _demander_gemini(consigne, systeme, config, timeout):
-    from voline.recherche.ia import interroger_ia
-    modele = config["modele"] or "gemini-2.0-flash"
+    from voline.recherche.ia import envoyer, MODELES_SECOURS
     texte = systeme + ("\n" if systeme else "") + consigne
-    return interroger_ia(texte, config["cle"], modele, timeout)
+    # modele demande d'abord, puis secours automatiques : les modeles
+    # Gemini disparaissent ou surchargent, VOLINE doit continuer
+    modeles = []
+    if config["modele"]:
+        modeles.append(config["modele"])
+    modeles += [m for m in MODELES_SECOURS if m not in modeles]
+    for modele in modeles:
+        reponse = envoyer(texte, config["cle"], modele, timeout,
+                          max_tokens=600)
+        if reponse:
+            return reponse
+    return None
 
 
 def _demander_openai(consigne, systeme, config, timeout):

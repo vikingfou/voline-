@@ -20,7 +20,9 @@ CHEMIN_CLE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "cle_api.txt")
 
-MODELE_PAR_DEFAUT = "gemini-2.0-flash"
+MODELE_PAR_DEFAUT = "gemini-flash-lite-latest"
+MODELES_SECOURS = ("gemini-flash-lite-latest", "gemini-3.1-flash-lite",
+                   "gemini-2.5-flash")
 URL = ("https://generativelanguage.googleapis.com/v1beta/models/"
        "{modele}:generateContent")
 
@@ -43,18 +45,18 @@ def lire_cle(chemin: str = None) -> str:
     return cle if cle else ""
 
 
-def interroger_ia(mot: str, cle: str, modele: str = MODELE_PAR_DEFAUT,
-                  timeout: int = 15):
-    """Demande une explication à Gemini. Renvoie le texte, ou None si échec.
-
-    La partie réseau est isolée ici pour pouvoir être simulée dans les tests.
-    """
-    mot = mot.strip()
-    if not mot or not cle:
+def envoyer(texte: str, cle: str, modele: str = MODELE_PAR_DEFAUT,
+            timeout: int = 15, max_tokens: int = 150):
+    """Envoie un texte brut à Gemini (bas niveau, sans gabarit) et
+    renvoie sa réponse, ou None si échec. max_tokens permet de demander
+    des réponses plus longues (fiches de leçons...)."""
+    texte = (texte or "").strip()
+    if not texte or not cle:
         return None
     corps = {
-        "contents": [{"parts": [{"text": CONSIGNE.format(mot=mot)}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 150},
+        "contents": [{"parts": [{"text": texte}]}],
+        "generationConfig": {"temperature": 0.3,
+                             "maxOutputTokens": max_tokens},
     }
     requete = urllib.request.Request(
         URL.format(modele=modele),
@@ -68,11 +70,27 @@ def interroger_ia(mot: str, cle: str, modele: str = MODELE_PAR_DEFAUT,
     except Exception:
         return None
     try:
-        texte = donnees["candidates"][0]["content"]["parts"][0]["text"]
+        candidat = donnees["candidates"][0]
+        parties = candidat["content"]["parts"]
+        texte = " ".join(part.get("text", "") for part in parties
+                         if isinstance(part, dict))
     except (KeyError, IndexError, TypeError):
         return None
     texte = texte.strip()
     return texte or None
+
+
+def interroger_ia(mot: str, cle: str, modele: str = MODELE_PAR_DEFAUT,
+                  timeout: int = 15):
+    """Demande une explication à Gemini. Renvoie le texte, ou None si échec.
+
+    La partie réseau est isolée ici pour pouvoir être simulée dans les tests.
+    Le mot est inséré SANS .format() : il peut contenir des accolades.
+    """
+    mot = (mot or "").strip()
+    if not mot or not cle:
+        return None
+    return envoyer(CONSIGNE.replace("{mot}", mot), cle, modele, timeout)
 
 
 def creer_fonction_recherche(cle: str, modele: str = MODELE_PAR_DEFAUT,

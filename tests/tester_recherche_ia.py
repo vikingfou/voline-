@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from voline import api_ia
 from voline.recherche import ia
 
 
@@ -80,13 +81,16 @@ class TesterChaineRecherche(unittest.TestCase):
             self.assertEqual(fonction("chat"), "Un félin.")
 
     def tester_chaine_par_defaut_wikipedia_sans_cle(self):
-        with patch.object(ia, "lire_cle", return_value=""):
+        # aucun api.json, aucune cle_api.txt : Wikipédia seule
+        with patch.object(ia, "lire_cle", return_value=""), \
+                patch.object(api_ia, "lire_config", return_value=None):
             fonction, mode = ia.creer_chaine_par_defaut()
         self.assertEqual(mode, "wikipedia")
         self.assertIs(fonction, ia.internet.chercher)
 
     def tester_chaine_par_defaut_ia_avec_cle(self):
-        with patch.object(ia, "lire_cle", return_value="CLE"):
+        with patch.object(ia, "lire_cle", return_value="CLE"), \
+                patch.object(api_ia, "lire_config", return_value=None):
             fonction, mode = ia.creer_chaine_par_defaut()
         self.assertEqual(mode, "ia")
         self.assertIsNot(fonction, ia.internet.chercher)

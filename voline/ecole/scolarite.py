@@ -129,22 +129,33 @@ class Scolarite:
             f"apprend. Thème du cours : « {theme} ». Choisis 6 mots "
             "importants de ce thème et donne pour chacun une définition "
             "très courte et simple, comme dans un dictionnaire pour "
-            "enfant. Réponds UNIQUEMENT avec un tableau JSON, sans autre "
-            'texte : [{"mot": "...", "definition": "..."}]')
+            "enfant. Réponds UNIQUEMENT avec un JSON, sans autre texte, "
+            "sous cette forme exacte : "
+            '{"titre": "titre de la leçon", "mots": '
+            '[{"mot": "...", "definition": "..."}]}')
         reponse = self.fonction_maitresse(consigne)
         return self._lire_fiche_json(reponse) if reponse else None
 
     @staticmethod
     def _lire_fiche_json(texte: str):
-        """Extrait le tableau JSON des mots de la réponse de l'IA."""
-        debut = texte.find("[")
-        fin = texte.rfind("]")
-        if debut == -1 or fin <= debut:
+        """Extrait la leçon JSON (titre + mots) de la réponse de l'IA.
+        Accepte aussi l'ancien format (simple tableau de mots)."""
+        texte = texte.replace("```json", "").replace("```", "")
+        debuts = [i for i in (texte.find("{"), texte.find("[")) if i != -1]
+        if not debuts:
+            return None
+        debut = min(debuts)
+        fin = max(texte.rfind("}"), texte.rfind("]"))
+        if fin <= debut:
             return None
         try:
             donnees = json.loads(texte[debut:fin + 1])
         except ValueError:
             return None
+        titre = ""
+        if isinstance(donnees, dict):
+            titre = str(donnees.get("titre", "")).strip()
+            donnees = donnees.get("mots")
         if not isinstance(donnees, list):
             return None
         mots = []
@@ -153,11 +164,13 @@ class Scolarite:
                 continue
             mot = str(entree.get("mot", "")).strip()
             definition = str(entree.get("definition", "")).strip()
+            # pas de double point dans les phrases de la classe
+            definition = definition.rstrip(".").strip()
             if mot and definition:
                 mots.append((mot, definition))
         if not mots:
             return None
-        return {"titre": "", "mots": mots}
+        return {"titre": titre, "mots": mots}
 
     def faire_toutes_les_lecons(self, matiere: str, afficher=print):
         """Enchaîne toutes les leçons restantes de la matière, sans pause
