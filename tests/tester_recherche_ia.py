@@ -96,14 +96,14 @@ class TesterDiscussionAvecIa(unittest.TestCase):
     def tester_discussion_utilise_mode_ia(self):
         from voline.discussion import Discussion
         with tempfile.TemporaryDirectory() as dossier:
-            with patch.object(ia, "lire_cle", return_value="CLE"):
-                with patch.object(ia, "interroger_ia",
-                                  return_value="Un grand félin doré."):
-                    discussion = Discussion(
-                        dossier_bases=os.path.join(dossier, "bases"),
-                        dossier_donnees=os.path.join(dossier, "data"))
-            self.assertEqual(discussion.mode_recherche, "ia")
-            reponse = discussion.traiter("cherche lion")
+            with patch.object(ia, "lire_cle", return_value="CLE"), \
+                    patch.object(ia, "interroger_ia",
+                                 return_value="Un grand félin doré."):
+                discussion = Discussion(
+                    dossier_bases=os.path.join(dossier, "bases"),
+                    dossier_donnees=os.path.join(dossier, "data"))
+                self.assertEqual(discussion.mode_recherche, "ia")
+                reponse = discussion.traiter("cherche lion")
             self.assertIn("une IA", reponse)
             entree = discussion.connaissances.definition_de("lion")
             self.assertEqual(entree["etat"], "a_verifier")

@@ -89,9 +89,20 @@ def creer_fonction_recherche(cle: str, modele: str = MODELE_PAR_DEFAUT,
 def creer_chaine_par_defaut():
     """Chaîne de recherche utilisée au démarrage réel.
 
-    Renvoie (fonction, mode) où mode vaut « ia » si une clé Gemini est
-    présente, sinon « wikipedia ».
+    Ordre : toute API universelle configurée (api.json : Gemini, OpenAI,
+    Mistral, Ollama local...), puis cle_api.txt (Gemini), puis Wikipédia.
+    Renvoie (fonction, mode) où mode vaut « ia » ou « wikipedia ».
     """
+    from voline import api_ia
+    config = api_ia.config_active()
+    if config:
+        def chercher_avec_ia(mot: str):
+            reponse = api_ia.demander(
+                CONSIGNE.format(mot=mot), config=config)
+            if reponse:
+                return reponse
+            return internet.chercher(mot)
+        return chercher_avec_ia, "ia"
     cle = lire_cle()
     if cle:
         return creer_fonction_recherche(cle), "ia"

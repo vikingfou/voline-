@@ -18,6 +18,7 @@ Aucune dépendance. Il faut juste **Python 3** (testé avec Python 3.12+).
 ```bash
 python main.py      # en console
 python fenetre.py   # ou en fenêtre graphique
+python ecole.py     # ou l'école : la maîtresse fait la classe
 ```
 
 Les bases de données SQLite (vocabulaire, connaissances) sont créées automatiquement au premier lancement dans `bases/`.
@@ -57,20 +58,38 @@ VOLINE : Voici ce que j'ai trouvé auprès d'une IA à propos de « volatilité 
 | `/effacer` | Efface la mémoire de conversation |
 | `/quit` | Quitte |
 
-## Recherche : une IA pour expliquer les mots
+## L'école : la maîtresse fait la classe
 
-Quand tu tapes « cherche mot », Voline demande à **Gemini** (Google) de lui
-expliquer le mot en français. Sans clé, elle utilise Wikipédia.
+```bash
+python ecole.py
+```
 
-Pour activer Gemini (gratuit) :
+Tu choisis la matière (français, bourse), la maîtresse donne la leçon,
+Voline enregistre (état **FIABLE**, origine « école » — c'est du cours),
+et « stop » clôt la séance avec le bulletin. La progression est sauvegardée :
+la prochaine séance reprend où la précédente s'est arrêtée.
 
-1. Crée une clé sur https://aistudio.google.com/app/apikey (compte Google)
-2. À la racine du projet, crée un fichier `cle_api.txt` contenant juste la clé
-3. Relance `python main.py` — le démarrage affiche « Recherche : Gemini »
+## Une API universelle pour toutes les IA
 
-Le fichier `cle_api.txt` reste sur ton PC, il n'est jamais envoyé sur GitHub.
-Ce que Voline apprend d'une IA reste marqué « à vérifier » : une IA est une
-source, pas une vérité.
+Pour donner une voix en direct à la maîtresse (et à la recherche), crée un
+fichier `api.json` à la racine :
+
+```json
+{
+  "type": "gemini",
+  "cle": "TA_CLE",
+  "modele": "gemini-2.0-flash"
+}
+```
+
+Le champ `type` accepte **gemini**, **openai** (OpenAI, et tous les services
+compatibles : Mistral, Groq, DeepSeek, Ollama et LM Studio **en local** —
+ajoute alors "url") et **anthropic** (Claude). Sans api.json ni cle_api.txt,
+tout marche quand même : Wikipédia et les leçons écrites prennent le relais.
+
+La clé reste sur ton PC : `api.json` et `cle_api.txt` ne sont jamais
+versionnés. Ce que Voline apprend d'une IA reste « à vérifier » ; ce qu'elle
+apprend à l'école est FIABLE (c'est le programme du cours).
 
 ## Niveaux de confiance
 

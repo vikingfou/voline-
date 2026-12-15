@@ -5,7 +5,7 @@ de recherche) et la base de connaissances, en gérant les niveaux de
 confiance et l'enrichissement du vocabulaire.
 """
 
-from voline.connaissances.base import ETAT_A_VERIFIER, ETAT_ENTENDU
+from voline.connaissances.base import ETAT_A_VERIFIER, ETAT_ENTENDU, ETAT_FIABLE
 
 
 class Integrateur:
@@ -22,8 +22,12 @@ class Integrateur:
         if not mot or not definition:
             return ""
         self.vocabulaire.apprendre_nom(mot)
-        etat = (ETAT_A_VERIFIER if origine in ("internet", "ia")
-                else ETAT_ENTENDU)
+        if origine == "ecole":
+            etat = ETAT_FIABLE      # du cours, pas de l'ouïe-dire
+        elif origine in ("internet", "ia"):
+            etat = ETAT_A_VERIFIER
+        else:
+            etat = ETAT_ENTENDU
         self.connaissances.definir(mot, definition, etat=etat, origine=origine)
         return etat
 
