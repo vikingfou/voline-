@@ -504,6 +504,8 @@ STOCK = [
     ("décision", "décision", "nom", "f", "s", ""),
     ("gestion", "gestion", "nom", "f", "s", ""),
     ("patience", "patience", "nom", "f", "s", ""),
+    ("courage", "courage", "nom", "m", "s", ""),
+    ("force", "force", "nom", "f", "s", ""),
     ("discipline", "discipline", "nom", "f", "s", ""),
     ("émotion", "émotion", "nom", "f", "s", ""),
     ("rsi", "rsi", "nom", "m", "s", ""),

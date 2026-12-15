@@ -134,9 +134,10 @@ class Scolarite:
             self.discussion.apprentissage.apprendre_definition(
                 mot, definition, origine="ecole")
             afficher(f"VOLINE : {self._recitation(mot)}")
-            if self._valider_mot(ecouter, afficher, mot):
-                break
             appris.append((mot, definition))
+            if self._on_arrete(ecouter):
+                self.stop_demande = True
+                break
 
         self._dire(afficher,
                    f"Question de révision, Voline : {lecon['question']} "
@@ -166,35 +167,14 @@ class Scolarite:
                     "Je l'ai bien enregistré !")
         return f"Je viens d'apprendre « {mot} », je le garde en mémoire."
 
-    def _valider_mot(self, ecouter, afficher, mot: str) -> bool:
-        """Le maître valide ce que VOLINE vient d'apprendre.
-
-        Entrée ou « oui » : on passe au mot suivant. Une autre phrase
-        est prise pour une correction : la version du maître remplace
-        la mienne (état FIABLE, origine ecole) et VOLINE la re-récite.
-        « stop » clôt la séance. Renvoie True si la leçon doit s'arrêter.
-        """
-        while True:
-            try:
-                reponse = ecouter(
-                    "Acceptes-tu ? (entrée ou oui = validé, ou écris ta "
-                    "correction, stop pour finir) ").strip()
-            except (EOFError, KeyboardInterrupt):
-                self.stop_demande = True
-                return True
-            bas = reponse.lower()
-            if bas == "stop":
-                self.stop_demande = True
-                return True
-            if bas in ("", "oui", "o", "ok", "d'accord", "daccord",
-                       "bien", "voilà", "yes"):
-                return False
-            self.discussion.apprentissage.apprendre_definition(
-                mot, reponse, origine="ecole")
-            self._dire(afficher,
-                       f"Merci pour la correction ! « {mot} », c'est "
-                       f"donc {reponse}. Voline, retiens cette version.")
-            afficher(f"VOLINE : {self._recitation(mot)}")
+    @staticmethod
+    def _on_arrete(ecouter) -> bool:
+        """L'utilisateur peut taper « stop » a tout moment."""
+        try:
+            reponse = ecouter("").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return True
+        return reponse == "stop"
 
     def _dire(self, afficher, texte_scripte: str):
         """Affiche la parole de la maîtresse (API ou script)."""

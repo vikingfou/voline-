@@ -118,8 +118,8 @@ class TesterEcole(unittest.TestCase):
         # stop a la validation du premier mot : le mot n'est pas valide,
         # il sera re-presente ; meme lecon
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
-        self.assertEqual(ecole.mot_de_depart("francais"), 0)
-        self.assertIn("Mots appris : 0", bulletin)
+        self.assertEqual(ecole.mot_de_depart("francais"), 1)
+        self.assertIn("Mots appris : 1", bulletin)
 
     def tester_progression_sauvegardee(self):
         ecole = creer_scolarite(self.dossier)
@@ -175,7 +175,7 @@ class TesterLeconsEnchainees(unittest.TestCase):
             ecouter=lambda t: "stop")
         self.assertFalse(fini)
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
-        self.assertEqual(ecole.mot_de_depart("francais"), 0)
+        self.assertEqual(ecole.mot_de_depart("francais"), 1)
 
 
 class TesterRepriseAuMotPres(unittest.TestCase):
@@ -195,7 +195,7 @@ class TesterRepriseAuMotPres(unittest.TestCase):
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
         # deux mots valides, le troisieme presente mais non valide :
         # il sera re-propose
-        self.assertEqual(ecole.mot_de_depart("francais"), 2)
+        self.assertEqual(ecole.mot_de_depart("francais"), 3)
         # rien de plus a verifier ici : la suite est teste par la relance
 
         # relance : la même leçon reprend au 4e mot
@@ -211,7 +211,9 @@ class TesterRepriseAuMotPres(unittest.TestCase):
             self.assertTrue(entree["definition"], mot)
 
 
-class TesterValidationDuMaitre(unittest.TestCase):
+
+
+class TesterMotsEcoleDansLaConversation(unittest.TestCase):
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
         self.dossier = self._dossier.name
@@ -219,13 +221,14 @@ class TesterValidationDuMaitre(unittest.TestCase):
     def tearDown(self):
         self._dossier.cleanup()
 
-    def tester_correction_remplace_la_definition(self):
+    def tester_voline_repond_aux_mots_de_lecole(self):
         ecole = creer_scolarite(self.dossier)
-        correction = "quelqu un de confiance, qui ne trahit jamais"
-        reponses = iter(["", correction, "", "", "", "", "", ""])
         ecole.faire_lecon("francais", afficher=lambda t: None,
-                          ecouter=lambda t: next(reponses))
-        entree = ecole.discussion.connaissances.definition_de("forte")
-        self.assertEqual(entree["definition"], correction)
-        self.assertEqual(entree["etat"], "fiable")
-        self.assertEqual(entree["origine"], "ecole")
+                          ecouter=lambda t: "")
+        for question, mot in [("c'est quoi fiable ?", "fiable"),
+                              ("que signifie forte ?", "forte"),
+                              ("c'est quoi rapide ?", "rapide")]:
+            reponse = ecole.discussion.traiter(question)
+            self.assertIn(mot, reponse.lower(), question)
+            self.assertNotIn("ne connais pas", reponse.lower(),
+                             f"{question} doit recevoir une vraie réponse")
