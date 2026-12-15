@@ -8,3 +8,4 @@ frwiktionary.xml.bz2
 *.bz2
 *.sqlite
 *.sqlite.gz
+conversations_source.txt

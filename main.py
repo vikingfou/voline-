@@ -17,9 +17,13 @@ Commandes :
     /quit             quitte
 """
 
+import os
 import sys
 
+from voline.configuration import charger_config, resoudre_chemin
 from voline.discussion import Discussion
+from voline.moteur import ErreurMoteur, MoteurGGUF, cerveau_disponible
+from voline.personnalite import PROMPT_SYSTEME
 
 BANNIERE = r"""
   ██╗   ██╗ ██████╗ ██╗     ██╗███╗   ██╗███████╗
@@ -28,7 +32,7 @@ BANNIERE = r"""
   ╚██╗ ██╔╝██║   ██║██║     ██║██║╚██╗██║██╔══╝
    ╚████╔╝ ╚██████╔╝███████╗██║██║ ╚████║███████╗
     ╚═══╝   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝╚══════╝
-   moteur linguistique · sans LLM · 100% Python pur
+   moteur linguistique · 100% local · cerveau GGUF optionnel
 """
 
 AIDE = """Commandes :
@@ -63,11 +67,41 @@ def afficher_profil(discussion):
 def boucle():
     print(BANNIERE)
     print("VOLINE s'éveille...")
-    discussion = Discussion()
+
+    # Le cerveau GGUF, s'il est présent : Voline répond alors avec un
+    # vrai modele de langage en local, en gardant son école fait main.
+    cerveau = None
+    config = charger_config()
+    chemin_modele = resoudre_chemin(config["modele"])
+    if cerveau_disponible(chemin_modele):
+        try:
+            print("VOLINE charge son cerveau GGUF... (quelques secondes)")
+            cerveau = MoteurGGUF(
+                chemin_modele, PROMPT_SYSTEME,
+                contexte=config["contexte"],
+                threads=config["threads"],
+                temperature=config["temperature"],
+                top_p=config["top_p"],
+                max_reponse=config["max_reponse"],
+                nb_echanges=config["nb_echanges_memoire"])
+            print("Cerveau GGUF chargé.")
+        except ErreurMoteur as erreur:
+            print(f"[Cerveau ignoré] {erreur}")
+
+    discussion = Discussion(cerveau=cerveau)
     print(f"Vocabulaire de départ : {discussion.vocabulaire.nombre_mots()} mots.")
     if discussion.lexique.disponible():
         print(f"Grand lexique : {discussion.lexique.nombre_mots():,} mots "
               "chargés.".replace(",", " "))
+    if discussion.banque.disponible():
+        print(f"Banque de discussions : "
+              f"{discussion.banque.nombre_discussions():,} vraies "
+              "répliques humaines.".replace(",", " "))
+    else:
+        print("Banque de discussions : absente. Pour de vraies "
+              "conversations humaines, lance :")
+        print("  python construire_conversations.py   (télécharge ~300 Mo "
+              "de sous-titres, 5 a 10 min)")
     if discussion.mode_recherche == "ia":
         print("Recherche : Gemini (clé trouvée dans cle_api.txt).")
     else:

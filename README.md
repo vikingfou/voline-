@@ -169,3 +169,69 @@ centaines de milliers de mots. Ce que Voline y lit est enregistré dans
 ses connaissances comme « à vérifier », origine « wiktionnaire » — comme
 pour toute source externe. Sans le fichier, Voline vit exactement
 comme avant.
+
+## La banque de discussions : de vraies répliques humaines
+
+Pour discuter sans GGUF ni API, Voline puise dans une banque de
+**vraies conversations françaises** (sous-titres de films et séries du
+corpus OpenSubtitles). Ce n'est ni un modèle ni un service : juste un
+fichier de texte, dans le même esprit que le lexique. Il vit dans
+`data/conversations.sqlite` :
+
+```bash
+python construire_conversations.py
+```
+
+Une seule commande : elle télécharge le corpus (~300 Mo en flux, il
+s'arrête tout seul), garde les paires question/réponse les plus
+fréquentes et fabrique une banque d'environ 500 000 échanges réels.
+
+Après, quand Voline ne reconnaît pas une phrase (« tu fais quoi de
+beau ? », « ca va de mon coter »...), elle répond avec une vraie
+réplique humaine au lieu de rester muette. Les règles d'intention, le
+vocabulaire et l'école gardent toujours la priorité : la banque ne
+sert que pour ce qu'elle ne sait pas classer.
+
+Limite honnête : la réplique la plus proche n'est pas toujours
+parfaite (les sous-titres sont parfois décalés) — c'est le prix du
+100 % fait main. Une correspondance plus fine pourra venir plus tard.
+
+## Le cerveau GGUF : la conversation niveau ChatGPT, en local
+
+Pour des réponses vraiment élaborées, Voline peut brancher un **cerveau
+GGUF** : un modèle de langage téléchargé une fois, qui tourne en local
+(sans Internet, sans API), et que tu remplaces quand tu veux en
+changeant un simple fichier.
+
+Installation :
+
+1. `pip install llama-cpp-python` (le lecteur de cerveau)
+2. Télécharge un modèle `.gguf` ci-dessous et place-le dans
+   `data/modeles/voline.gguf` (ou mets son chemin dans `config.json`,
+   clé `modele`)
+3. `python main.py` — la bannière affiche « Cerveau GGUF chargé »
+
+Modèles recommandés (du plus léger au plus costaud) :
+
+| Modèle | Taille | Points forts |
+|---|---|---|
+| [CroissantLLMChat](https://huggingface.co/croissantllm/CroissantLLMChat-v0.1-GGUF) (fichier `Q4_K_M`) | ~872 Mo | Conçu pour le français (bilingue FR/EN), très léger |
+| [Qwen2.5-3B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF) (`Q4_K_M`) | ~2 Go | Généraliste très bon en français, déjà testé sur ton PC |
+| [Luciole-8B-Instruct](https://huggingface.co/collections/OpenLLM-France/luciole-llm) (GGUF) | ~5 Go | Spécialisé français (OpenLLM-France), le plus naturel |
+| [Lucie-7B-Instruct](https://huggingface.co/OpenLLM-France) (GGUF) | ~5 Go | 100 % français, souveraineté numérique |
+
+Sur ta config (RTX 3060 12 Go), les modèles jusqu'à 7-8B en Q4 tournent
+très bien.
+
+Vérité honnête : aucun modèle n'est 100 % français (tous ont appris un
+peu d'anglais). Mais Voline a pour consigne de répondre **uniquement en
+français** (voir `voline/personnalite.py`), et un modèle spécialisé
+français comme CroissantLLM ou Luciole donnera un français plus
+naturel.
+
+Ce que le cerveau change : salutations, blagues, questions ouvertes,
+opinions — la conversation naturelle passe par lui. L'école, les
+definitions apprises (avec les niveaux de confiance), la recherche et
+la banque de discussions restent gérés par les moteurs faits main. Si
+Voline répond elle-même à une question de dictionnaire, sa réponse
+s'enregistre comme « à vérifier » : tu la valides comme le reste.

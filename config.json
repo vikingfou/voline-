@@ -1,0 +1,9 @@
+{
+  "modele": "data/modeles/voline.gguf",
+  "contexte": 4096,
+  "temperature": 0.8,
+  "top_p": 0.95,
+  "max_reponse": 512,
+  "nb_echanges_memoire": 8,
+  "threads": 0
+}

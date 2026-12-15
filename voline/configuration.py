@@ -1,0 +1,50 @@
+"""Configuration de VOLINE : un simple fichier config.json a la racine.
+
+Toutes les cles sont optionnelles : ce qui manque prend la valeur par
+defaut. Les chemins relatifs sont resolus depuis la racine du projet.
+"""
+
+import json
+import os
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+DEFAUTS = {
+    # Le cerveau GGUF (remplacable par n'importe quel GGUF llama.cpp).
+    "modele": "data/modeles/voline.gguf",
+    # Fenetre de contexte du modele (memoire de conversation).
+    "contexte": 4096,
+    # Creativite : 0.7-0.9 = vivant, > 1.0 = delire.
+    "temperature": 0.8,
+    "top_p": 0.95,
+    # Longueur maximale d'une reponse (en jetons).
+    "max_reponse": 512,
+    # Combien d'echanges precedents Voline relit avant de repondre.
+    "nb_echanges_memoire": 8,
+    # 0 = laisse llama.cpp choisir (autant de fils que de coeurs).
+    "threads": 0,
+}
+
+
+def resoudre_chemin(chemin: str) -> str:
+    """Renvoie le chemin absolu : tel quel s'il est absolu, sinon
+    relatif a la racine du projet."""
+    if os.path.isabs(chemin):
+        return chemin
+    return os.path.join(RACINE, chemin)
+
+
+def charger_config() -> dict:
+    """Lit config.json s'il existe, et complete avec les defauts."""
+    config = dict(DEFAUTS)
+    chemin = resoudre_chemin("config.json")
+    if os.path.isfile(chemin):
+        try:
+            with open(chemin, "r", encoding="utf-8") as fichier:
+                lu = json.load(fichier)
+            if isinstance(lu, dict):
+                for cle, valeur in lu.items():
+                    config[cle] = valeur
+        except (OSError, ValueError):
+            pass  # config.json illisible : on garde les defauts
+    return config

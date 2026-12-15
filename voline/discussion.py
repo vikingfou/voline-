@@ -3,6 +3,11 @@
 C'est ici que tout se rejoint : la compréhension analyse, la mémoire
 se souvient, l'apprentissage enregistre, la recherche découvre, et la
 génération répond. Chaque moteur reste simple et remplaçable.
+
+Un cerveau GGUF (voline.moteur.MoteurGGUF) peut être branché via le
+paramètre « cerveau » : il prend alors en charge la conversation
+naturelle, pendant que l'école, les connaissances et la mémoire
+restent gérées par les moteurs faits main.
 """
 
 import os
@@ -10,6 +15,7 @@ import os
 from voline.apprentissage.integrateur import Integrateur
 from voline.comprehension import intentions
 from voline.connaissances.base import BaseConnaissances
+from voline.conversation.banque import BanqueDiscussions
 from voline.generation import enchainement, hasard, liaisons, phraseur
 from voline.linguistique.analyse import normaliser, retirer_accents
 from voline.linguistique.lexique import Lexique
@@ -22,7 +28,8 @@ class Discussion:
     def __init__(self, dossier_bases: str = "bases",
                  dossier_donnees: str = "data",
                  fonction_recherche=None,
-                 mode_recherche: str = "internet"):
+                 mode_recherche: str = "internet",
+                 cerveau=None):
         os.makedirs(dossier_bases, exist_ok=True)
         os.makedirs(dossier_donnees, exist_ok=True)
         self.vocabulaire = Vocabulaire(os.path.join(dossier_bases, "vocabulaire.sqlite"))
@@ -31,6 +38,10 @@ class Discussion:
         self.apprentissage = Integrateur(self.connaissances, self.vocabulaire)
         # Le grand dictionnaire (data/lexique.sqlite), s'il est présent.
         self.lexique = Lexique(os.path.join(dossier_donnees, "lexique.sqlite"))
+        # La banque de discussions (data/conversations.sqlite) : des
+        # millions de vraies répliques humaines, si elle est construite.
+        self.banque = BanqueDiscussions(
+            os.path.join(dossier_donnees, "conversations.sqlite"))
         if fonction_recherche is not None:
             self.fonction_recherche = fonction_recherche
             self.mode_recherche = mode_recherche
@@ -38,9 +49,33 @@ class Discussion:
             self.fonction_recherche, self.mode_recherche = (
                 recherche_ia.creer_chaine_par_defaut())
         self.mot_en_attente = ""
+        # Le cerveau GGUF, s'il est branché (None = sans LLM).
+        self.cerveau = cerveau
+        # Les intentions qui, avec un cerveau, partent directement en
+        # conversation naturelle (le reste reste géré fait main).
+        self.intentions_cerveau = {
+            "salutation", "etat", "etat_utilisateur", "identite",
+            "merci", "inconnu"}
         # Le dernier mot connu qu'elle a expliqué, pour éviter de
         # répéter la même tournure si on redemande tout de suite (étape 4).
         self.dernier_mot_connu = None
+
+    # ---- cerveau GGUF -------------------------------------------------------
+
+    def _demander_cerveau(self, texte: str) -> str:
+        """Pose la question au cerveau GGUF, avec les derniers échanges
+        en mémoire pour qu'il suive la conversation."""
+        historique = self.memoire.derniers(8)
+        # Le dernier élément est la phrase qu'on vient de poser :
+        # on la retire pour ne pas la donner deux fois.
+        if historique and historique[-1].get("contenu", "").strip() == texte.strip():
+            historique = historique[:-1]
+        try:
+            reponse = self.cerveau.generer(texte, historique=historique)
+        except Exception:
+            reponse = ""
+        return reponse or self._repondre_inconnu(
+            {"type": "inconnu", "phrase": texte})
 
     # ---- boucle principale --------------------------------------------------
 
@@ -52,22 +87,30 @@ class Discussion:
         analyse = intentions.intention(texte)
         self.memoire.ajouter("utilisateur", texte)
 
-        reponses = {
-            "vide": "Je t'écoute.",
-            "salutation": self._repondre_salutation,
-            "etat": self._repondre_etat,
-            "etat_utilisateur": self._repondre_etat_utilisateur,
-            "identite": lambda a: phraseur.reponse_identite(),
-            "prenom": self._repondre_prenom,
-            "question_definition": self._repondre_question,
-            "affirmation": self._repondre_affirmation,
-            "validation": self._repondre_validation,
-            "contradiction": self._repondre_contradiction,
-            "recherche": self._repondre_recherche,
-            "merci": self._repondre_merci,
-            "inconnu": self._repondre_inconnu,
-        }
-        reponse = reponses.get(analyse["type"], self._repondre_inconnu)(analyse)
+        # Avec un cerveau GGUF branché, la conversation naturelle lui
+        # appartient : l'école, l'apprentissage et la recherche restent
+        # gérés par les moteurs faits main.
+        if (self.cerveau is not None
+                and analyse["type"] in self.intentions_cerveau):
+            reponse = self._demander_cerveau(texte)
+        else:
+            reponses = {
+                "vide": "Je t'écoute.",
+                "salutation": self._repondre_salutation,
+                "etat": self._repondre_etat,
+                "etat_utilisateur": self._repondre_etat_utilisateur,
+                "identite": lambda a: phraseur.reponse_identite(),
+                "prenom": self._repondre_prenom,
+                "question_definition": self._repondre_question,
+                "affirmation": self._repondre_affirmation,
+                "validation": self._repondre_validation,
+                "contradiction": self._repondre_contradiction,
+                "recherche": self._repondre_recherche,
+                "merci": self._repondre_merci,
+                "inconnu": self._repondre_inconnu,
+            }
+            reponse = reponses.get(analyse["type"],
+                                   self._repondre_inconnu)(analyse)
 
         self.memoire.ajouter("voline", reponse)
         return reponse
@@ -135,9 +178,22 @@ class Discussion:
 
     def _chercher_dans_lexique(self, sujet: str) -> str:
         """Dernier recours avant « je ne connais pas » : le grand
-        dictionnaire. Ce qui y est lu s'enregistre comme à vérifier."""
+        dictionnaire, puis le cerveau GGUF. Ce qui est lu s'enregistre
+        comme à vérifier."""
         entree = self.lexique.definition_de(sujet)
         if not entree:
+            # Le cerveau GGUF, s'il est branché : il répond, et Voline
+            # retient sa réponse comme une connaissance « à vérifier ».
+            if self.cerveau is not None:
+                reponse = self._demander_cerveau(f"C'est quoi, {sujet} ?")
+                if reponse:
+                    self.apprentissage.apprendre_definition(
+                        sujet, reponse, origine="cerveau")
+                    self.mot_en_attente = sujet
+                    return (f"Voilà ce que je peux te dire sur "
+                            f"« {sujet} » : {reponse}\n"
+                            "Je l'enregistre comme « à vérifier » : "
+                            "on validera ensemble si tu veux.")
             return phraseur.reponse_inconnue(sujet)
         self.apprentissage.apprendre_definition(
             sujet, entree["definition"], origine="wiktionnaire")
@@ -211,6 +267,11 @@ class Discussion:
 
     def _repondre_inconnu(self, analyse) -> str:
         phrase = analyse.get("phrase", "")
+        # La banque de discussions d'abord : une vraie réplique humaine
+        # vaut mieux qu'un « je ne comprends pas ».
+        reponse_banque = self.banque.reponse_a(phrase)
+        if reponse_banque:
+            return reponse_banque
         mots = [m.strip("'") for m in phrase.split()]
         inconnus = [m for m in mots if m and not self.vocabulaire.connaitre(m)]
         if inconnus:
