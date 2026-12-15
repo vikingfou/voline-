@@ -4,9 +4,29 @@ Chaque réponse est construite à partir de règles : les accords viennent
 de la grammaire (genre, nombre, articles), le ton vient du style VOLINE
 (directe, chaleureuse, qui pose des questions). Aucune phrase magique :
 tout est traçable.
+
+Pour ne pas répéter toujours la même phrase, chaque type de réponse
+possède une petite banque de formulations : Voline en choisit une au
+hasard. Les tests peuvent fixer le hasard avec fixer_aleatoire(graine).
 """
 
+import random
+
 from voline.linguistique.grammaire import article_indefini
+
+# Le générateur de hasard de Voline : on garde un objet dédié pour que
+# les tests puissent le remplacer par une version déterministe.
+_ALEA = random.Random()
+
+
+def fixer_aleatoire(graine=None) -> None:
+    """Fixe le hasard (graine donnée) ou le rend à nouveau imprévisible."""
+    global _ALEA
+    _ALEA = random.Random(graine)
+
+
+def _choisir(formulations: tuple) -> str:
+    return _ALEA.choice(formulations)
 
 
 def majuscule(texte: str) -> str:
@@ -15,25 +35,53 @@ def majuscule(texte: str) -> str:
 
 def reponse_salutation(prenom: str = "") -> str:
     if prenom:
-        return (f"Salut {prenom} ! Contente de te revoir. "
-                "Tu veux me raconter quelque chose, ou apprendre un truc ?")
-    return ("Salut ! Moi c'est Voline. Et toi, comment tu t'appelles ? "
-            "J'aime bien savoir à qui je parle.")
+        return _choisir((
+            (f"Salut {prenom} ! Contente de te revoir. "
+             "Tu veux me raconter quelque chose, ou apprendre un truc ?"),
+            (f"Tiens, re-bonjour {prenom} ! Tu tombes bien, "
+             "j'avais justement envie de discuter."),
+            (f"Hey {prenom} ! Me voilà, prête à bavarder "
+             "ou à apprendre un truc avec toi."),
+        ))
+    return _choisir((
+        ("Salut ! Moi c'est Voline. Et toi, comment tu t'appelles ? "
+         "J'aime bien savoir à qui je parle."),
+        ("Coucou ! Moi c'est Voline. Et toi, tu t'appelles comment ? "
+         "J'aime bien savoir à qui j'ai affaire."),
+        ("Salut, moi c'est Voline ! Et toi, comment tu t'appelles ?"),
+    ))
 
 
 def reponse_prenom(prenom: str) -> str:
-    return f"Enchantée, {prenom} ! C'est noté, je m'en souviendrai."
+    return _choisir((
+        f"Enchantée, {prenom} ! C'est noté, je m'en souviendrai.",
+        f"{prenom}... c'est retenu ! Je n'oublierai pas ton prénom.",
+        (f"Ravi de te rencontrer, {prenom} ! Ton prénom est maintenant "
+         "dans ma mémoire."),
+    ))
 
 
 def reponse_etat(prenom: str = "") -> str:
     qui = f", {prenom}" if prenom else ""
-    return (f"Ça va très bien{qui}, merci ! De mon côté, je suis "
-            "prête à discuter ou à apprendre. Et toi, comment tu te sens ?")
+    return _choisir((
+        (f"Ça va très bien{qui}, merci ! De mon côté, je suis "
+         "prête à discuter ou à apprendre. Et toi, comment tu te sens ?"),
+        (f"Super{qui}, et merci ! De mon côté tout tourne rond. "
+         "Et toi, raconte-moi comment tu vas ?"),
+        (f"Très bien{qui}, merci ! Toujours curieuse d'apprendre. "
+         "Et toi, tu vas comment ?"),
+    ))
 
 
 def reponse_identite() -> str:
-    return ("Je m'appelle Voline ! C'est moi, l'intelligence artificielle "
-            "qui vit sur ta machine. Et toi, c'est comment ?")
+    return _choisir((
+        ("Je m'appelle Voline ! C'est moi, l'intelligence artificielle "
+         "qui vit sur ta machine. Et toi, c'est comment ?"),
+        ("Voline ! C'est mon prénom à moi. Je suis ton IA locale, celle "
+         "qui vit sur ta machine. Et toi ?"),
+        ("Je suis Voline, une intelligence artificielle qui fonctionne "
+         "chez toi. Et toi, c'est comment ?"),
+    ))
 
 
 def reponse_definition(mot: str, definition: str, etat: str,
@@ -45,6 +93,8 @@ def reponse_definition(mot: str, definition: str, etat: str,
     Si le genre du mot et celui du premier mot de la définition sont
     connus, on construit une vraie phrase accordée (« Un chat, c'est
     un félin »). Sinon, style glossaire (« Rsi : indicateur qui... »).
+    Dans les deux cas, la phrase commence toujours par le mot : Voline
+    annonce d'abord ce dont elle parle, avant de varier le reste.
     """
     mots = definition.split()
     premier = mots[0].lower().strip(",.") if mots else ""
@@ -59,51 +109,118 @@ def reponse_definition(mot: str, definition: str, etat: str,
     if phrase_complete:
         article_def = article_indefini(genre_premier_mot, "s")
         definition = f"{article_def} {definition}"
-        phrase = (f"{majuscule(article_indefini(genre, 's'))} {mot}, "
-                  f"c'est {definition}.")
+        sujet = f"{majuscule(article_indefini(genre, 's'))} {mot}"
+        formulations = (
+            f"{sujet}, c'est {definition}.",
+            f"{sujet} désigne {definition}.",
+            f"{sujet}, en gros : {definition}.",
+        )
     else:
-        phrase = f"{majuscule(mot)} : {definition}."
+        sujet = majuscule(mot)
+        formulations = (
+            f"{sujet} : {definition}.",
+            f"{sujet}, ça veut dire : {definition}.",
+            f"Pour faire simple, {sujet}, c'est {definition}.",
+        )
+    phrase = _choisir(formulations)
+
     if etat == "entendu":
-        phrase += (" (C'est ce que tu m'as appris : dis-moi « c'est vrai » "
-                   "si tu me le confirmes.)")
+        phrase += _choisir((
+            " (C'est ce que tu m'as appris : dis-moi « c'est vrai » "
+            "si tu me le confirmes.)",
+            " (Je le garde comme ce que tu m'as appris : un "
+            "« c'est vrai » et je le crois à fond.)",
+            " (C'est encore tout frais, tu m'as appris ça : dis "
+            "« c'est vrai » pour confirmer.)",
+        ))
     elif etat == "a_verifier":
-        phrase += " (Trouvé sur Internet : à confirmer ensemble.)"
+        phrase += _choisir((
+            " (Trouvé sur Internet : à confirmer ensemble.)",
+            (" (Ça vient d'Internet, je le garde « à vérifier » : "
+             "on validera ensemble si tu veux.)"),
+            " (Source : Internet. À confirmer ensemble quand tu veux.)",
+        ))
     return phrase
 
 
 def reponse_inconnue(mot: str) -> str:
-    return (f"Je ne connais pas encore « {mot} ». Deux options : tu peux "
-            f"me l'enseigner (« {mot} est ... »), ou je peux chercher sur "
-            f"Internet : tape « cherche {mot} ».")
+    return _choisir((
+        (f"Je ne connais pas encore « {mot} ». Deux options : tu peux "
+         f"me l'enseigner (« {mot} est ... »), ou je peux chercher sur "
+         f"Internet : tape « cherche {mot} »."),
+        (f"« {mot} » ne me dit encore rien. Apprends-le-moi "
+         f"(« {mot} est ... ») ou bien tape « cherche {mot} » et je "
+         "vais regarder sur Internet."),
+        (f"Je ne sais pas encore ce que veut dire « {mot} ». Soit tu "
+         f"me l'expliques (« {mot} est ... »), soit tu tapes "
+         f"« cherche {mot} »."),
+    ))
 
 
 def reponse_apprentissage(mot: str, definition: str) -> str:
-    return (f"C'est noté ! J'enregistre : {mot} = {definition}. "
-            "Pour l'instant je le garde comme « entendu ». "
-            "Dis-moi « c'est vrai » pour que ce devienne fiable.")
+    return _choisir((
+        (f"C'est noté ! J'enregistre : {mot} = {definition}. "
+         "Pour l'instant je le garde comme « entendu ». "
+         "Dis-moi « c'est vrai » pour que ce devienne fiable."),
+        (f"Merci pour ça ! Je retiens : {mot} = {definition}. "
+         "C'est noté comme « entendu » pour l'instant. "
+         "Dis-moi « c'est vrai » pour que ce devienne fiable."),
+        (f"C'est noté ! {mot}, ça sera {definition} dans ma tête. "
+         "Pour l'instant c'est « entendu » : un petit « c'est vrai » "
+         "et ce sera fiable."),
+    ))
 
 
 def reponse_validation(mot: str) -> str:
-    return f"Confirmé ! « {mot} » est maintenant une connaissance fiable pour moi."
+    return _choisir((
+        f"Confirmé ! « {mot} » est maintenant une connaissance fiable pour moi.",
+        f"Parfait ! « {mot} » passe dans mes connaissances fiables.",
+        f"C'est validé : « {mot} » est fiable pour moi maintenant.",
+    ))
 
 
 def reponse_contradiction(mot: str) -> str:
-    return (f"D'accord, j'oublie « {mot} ». Tu peux m'apprendre la bonne "
-            "version quand tu veux.")
+    return _choisir((
+        (f"D'accord, j'oublie « {mot} ». Tu peux m'apprendre la bonne "
+         "version quand tu veux."),
+        f"Okay, j'oublie « {mot} ». Enseigne-moi la bonne version quand tu veux.",
+        (f"Compris, j'oublie tout ce que je savais sur « {mot} ». "
+         "Tu me réapprends quand tu veux."),
+    ))
 
 
-def reponse_recherche_trouvee(mot: str, resume: str, source: str = "Internet") -> str:
-    return (f"Voici ce que j'ai trouvé auprès de {source} à propos de "
-            f"« {mot} » : {resume} Je l'enregistre comme « à vérifier » : "
-            "on validera ensemble si tu veux.")
+def reponse_recherche_trouvee(mot: str, resume: str,
+                              source: str = "Internet") -> str:
+    return _choisir((
+        (f"Voici ce que j'ai trouvé auprès de {source} à propos de "
+         f"« {mot} » : {resume} Je l'enregistre comme « à vérifier » : "
+         "on validera ensemble si tu veux."),
+        (f"J'ai demandé à {source} : pour « {mot} », voilà ce que ça "
+         f"donne — {resume} Je note ça comme « à vérifier », on "
+         "validera ensemble."),
+        (f"{source} m'a répondu à propos de « {mot} » : {resume} "
+         "Pour l'instant je le garde « à vérifier », comme ça on "
+         "confirmera à deux."),
+    ))
 
 
 def reponse_recherche_echouee(mot: str) -> str:
-    return (f"Je n'ai pas réussi à joindre Internet pour « {mot} » "
-            "(pas de connexion, ou page introuvable). Tu peux m'apprendre "
-            "sa définition toi-même si tu la connais.")
+    return _choisir((
+        (f"Je n'ai pas réussi à joindre Internet pour « {mot} » "
+         "(pas de connexion, ou page introuvable). Tu peux m'apprendre "
+         "sa définition toi-même si tu la connais."),
+        (f"Je n'ai pas réussi à joindre Internet pour « {mot} » "
+         "(connexion coupée, ou page introuvable). Tu connais "
+         "peut-être la définition toi-même ?"),
+        (f"Toujours pas réussi à accéder à Internet pour « {mot} ». "
+         "Apprends-le-moi directement si tu le connais."),
+    ))
 
 
 def reponse_merci(prenom: str = "") -> str:
     qui = f" {prenom}" if prenom else ""
-    return f"Avec plaisir{qui} ! C'est exactement pour ça que je suis là."
+    return _choisir((
+        f"Avec plaisir{qui} ! C'est exactement pour ça que je suis là.",
+        f"Avec plaisir{qui} ! Reviens quand tu veux, je suis toujours là.",
+        f"De rien{qui} ! Discuter avec toi, c'est déjà mon plaisir.",
+    ))
