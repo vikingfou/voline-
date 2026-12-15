@@ -146,3 +146,29 @@ class TesterEcole(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TesterLeconsEnchainees(unittest.TestCase):
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.dossier = self._dossier.name
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def tester_toutes_les_lecons_s_enchainent(self):
+        ecole = creer_scolarite(self.dossier)
+        fini = ecole.faire_toutes_les_lecons(
+            "francais", afficher=lambda t: None, ecouter=lambda t: "")
+        self.assertTrue(fini)
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"),
+                         len(LECONS["francais"]))
+        self.assertTrue(ecole.programme_termine("francais"))
+
+    def tester_stop_casse_la_chaine(self):
+        ecole = creer_scolarite(self.dossier)
+        fini = ecole.faire_toutes_les_lecons(
+            "francais", afficher=lambda t: None,
+            ecouter=lambda t: "stop")
+        self.assertFalse(fini)
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)

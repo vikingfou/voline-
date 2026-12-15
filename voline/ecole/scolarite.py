@@ -39,6 +39,7 @@ class Scolarite:
         # La voix de la maîtresse : API réelle, ou phrases écrites.
         self.fonction_maitresse = (fonction_maitresse
                                    or self._maaitresse_par_api)
+        self.stop_demande = False
 
     # ---- progression --------------------------------------------------------
 
@@ -73,6 +74,20 @@ class Scolarite:
 
     # ---- la séance -------------------------------------------------------------
 
+    def faire_toutes_les_lecons(self, matiere: str, afficher=print,
+                                ecouter=input):
+        """Enchaîne toutes les leçons restantes de la matière, sans pause
+        entre elles. « stop » interrompt à tout moment. Renvoie True si
+        le programme de la matière est terminé."""
+        self.stop_demande = False
+        while not self.programme_termine(matiere):
+            bulletin = self.faire_lecon(matiere, afficher, ecouter)
+            if bulletin:
+                afficher(bulletin)
+            if self.stop_demande:
+                return False
+        return True
+
     def faire_lecon(self, matiere: str, afficher=print, ecouter=input):
         """Déroule la prochaine leçon de la matière. Renvoie le bulletin.
 
@@ -102,6 +117,7 @@ class Scolarite:
             afficher(f"VOLINE : {self._recitation(mot)}")
             appris.append((mot, definition))
             if self._on_arrete(ecouter):
+                self.stop_demande = True
                 break
 
         self._dire(afficher,

@@ -43,17 +43,36 @@ def principal() -> int:
         etat = "programme terminé !" if ecole.programme_termine(matiere) \
             else f"prochaine leçon : {numero_lecon + 1}"
         print(f"  {numero}. {matiere}  ({etat})")
+    print(f"  tout. toutes les matières, enchaînées")
 
     while True:
         try:
-            choix = input("\nQuelle matière ? (numéro ou nom, /quit pour "
-                          "sortir) : ").strip().lower()
+            choix = input("\nQuelle matière ? (numéro, nom ou « tout », "
+                          "/quit pour sortir) : ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
             return 0
         if choix in ("/quit", "quit", "q"):
             print("École fermée. Voline n'oublie rien de ses leçons !")
             return 0
+        if choix == "tout":
+            print("Tape « stop » à tout moment pour clôturer la séance.")
+            for matiere in matieres:
+                if ecole.programme_termine(matiere):
+                    continue
+                fini = ecole.faire_toutes_les_lecons(matiere)
+                if not fini:
+                    break
+            print("\nProgramme du jour accompli !")
+            try:
+                encore = input("Encore ? (oui / non) : ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
+                return 0
+            if encore in ("non", "n", "stop", "q", "/quit"):
+                print("École fermée. Voline n'oublie rien de ses leçons !")
+                return 0
+            continue
         if choix.isdigit() and 1 <= int(choix) <= len(matieres):
             matiere = matieres[int(choix) - 1]
         elif choix in matieres:
@@ -62,12 +81,13 @@ def principal() -> int:
             print("Je ne reconnais pas cette matière. Choisis un numéro.")
             continue
 
+        if ecole.programme_termine(matiere):
+            print("Programme déjà terminé pour cette matière !")
+            continue
         print("Tape « stop » à tout moment pour clôturer la séance.")
-        bulletin = ecole.faire_lecon(matiere)
-        if bulletin:
-            print(bulletin)
+        ecole.faire_toutes_les_lecons(matiere)
         try:
-            encore = input("\nAutre leçon ? (oui / non) : ").strip().lower()
+            encore = input("\nEncore ? (oui / non) : ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
             return 0
