@@ -7,6 +7,11 @@ Une séance suit toujours le même déroulé :
      puis le récite de mémoire pour vérification ;
   3. question de révision, puis bulletin du jour.
 
+La leçon est TOTALEMENT continue : aucun appui de touche entre les
+mots, Voline apprend mot après mot sans s'arrêter. Ctrl+C interrompt
+la séance : la position exacte (leçon + mot) est sauvegardée et la
+prochaine séance reprendra là où elle s'était arrêtée.
+
 La voix de la maîtresse : si une API est configurée (api.json —
 Gemini, OpenAI, Mistral, Ollama local...), elle formule les phrases
 en direct. Sinon, la maîtresse parle avec les phrases écrites du
@@ -17,6 +22,7 @@ de leçons, jamais de l'improvisation d'une IA.
 import json
 import os
 import threading
+import time
 
 from voline import api_ia
 from voline.ecole.lecons import LECONS
@@ -40,6 +46,9 @@ class Scolarite:
         self.fonction_maitresse = (fonction_maitresse
                                    or self._maaitresse_par_api)
         self.stop_demande = False
+        # Petite pause entre deux mots pour que la classe soit lisible
+        # (0 dans les tests). Ctrl+C pendant la pause arrête proprement.
+        self.pause = 1.0
 
     # ---- progression --------------------------------------------------------
 
@@ -89,24 +98,31 @@ class Scolarite:
 
     # ---- la séance -------------------------------------------------------------
 
-    def faire_toutes_les_lecons(self, matiere: str, afficher=print,
-                                ecouter=input):
+    def faire_toutes_les_lecons(self, matiere: str, afficher=print):
         """Enchaîne toutes les leçons restantes de la matière, sans pause
-        entre elles. « stop » interrompt à tout moment. Renvoie True si
+        entre elles et sans aucune touche à presser. Ctrl+C interrompt à
+        tout moment (position sauvegardée au mot exact). Renvoie True si
         le programme de la matière est terminé."""
         self.stop_demande = False
-        while not self.programme_termine(matiere):
-            bulletin = self.faire_lecon(matiere, afficher, ecouter)
-            if bulletin:
-                afficher(bulletin)
-            if self.stop_demande:
-                return False
+        try:
+            while not self.programme_termine(matiere):
+                bulletin = self.faire_lecon(matiere, afficher)
+                if bulletin:
+                    afficher(bulletin)
+                if self.stop_demande:
+                    return False
+        except KeyboardInterrupt:
+            # Ctrl+C entre deux leçons : tout est déjà enregistré.
+            self.stop_demande = True
+            return False
         return True
 
-    def faire_lecon(self, matiere: str, afficher=print, ecouter=input):
-        """Déroule la prochaine leçon de la matière. Renvoie le bulletin.
+    def faire_lecon(self, matiere: str, afficher=print):
+        """Déroule la prochaine leçon de la matière, d'un trait, mot après
+        mot, sans attendre aucune touche. Renvoie le bulletin.
 
-        `afficher` et `ecouter` sont injectables pour les tests.
+        `afficher` est injectable pour les tests ; Ctrl+C interrompt la
+        classe en sauvegardant la position exacte.
         """
         lecons = LECONS.get(matiere)
         if not lecons:
@@ -129,21 +145,25 @@ class Scolarite:
                    f"Bonjour Voline ! Aujourd'hui : {lecon['titre'].lower()}. "
                    + lecon["regle"])
 
-        for mot, definition in lecon["mots"][debut:]:
-            self._dire(afficher, self._lecon_du_mot(mot, definition))
-            self.discussion.apprentissage.apprendre_definition(
-                mot, definition, origine="ecole")
-            afficher(f"VOLINE : {self._recitation(mot)}")
-            appris.append((mot, definition))
-            if self._on_arrete(ecouter):
-                self.stop_demande = True
-                break
+        try:
+            for mot, definition in lecon["mots"][debut:]:
+                self._dire(afficher, self._lecon_du_mot(mot, definition))
+                self.discussion.apprentissage.apprendre_definition(
+                    mot, definition, origine="ecole")
+                appris.append((mot, definition))
+                afficher(f"VOLINE : {self._recitation(mot)}")
+                if self.pause > 0:
+                    time.sleep(self.pause)
+        except KeyboardInterrupt:
+            # Ctrl+C en pleine leçon : on garde tout ce qui est appris
+            # et on mémorise le mot exact où la classe s'est arrêtée.
+            self.stop_demande = True
 
         self._dire(afficher,
                    f"Question de révision, Voline : {lecon['question']} "
                    "Tu peux y répondre quand tu seras prête.")
         if self.stop_demande:
-            # stop au milieu : on reprendra à ce mot exact
+            # Ctrl+C au milieu : on reprendra à ce mot exact
             self._enregistrer_position(matiere, numero, debut + len(appris))
         else:
             self._enregistrer_position(matiere, numero + 1, 0)
@@ -166,15 +186,6 @@ class Scolarite:
             return (f"« {mot} », c'est {entree['definition']}. "
                     "Je l'ai bien enregistré !")
         return f"Je viens d'apprendre « {mot} », je le garde en mémoire."
-
-    @staticmethod
-    def _on_arrete(ecouter) -> bool:
-        """L'utilisateur peut taper « stop » a tout moment."""
-        try:
-            reponse = ecouter("").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            return True
-        return reponse == "stop"
 
     def _dire(self, afficher, texte_scripte: str):
         """Affiche la parole de la maîtresse (API ou script)."""

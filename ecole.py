@@ -4,9 +4,10 @@
 
 Tu choisis la matière (français, bourse...), la maîtresse donne la
 leçon — en direct si une API est configurée dans api.json, sinon avec
-les phrases écrites du programme — et « stop » clôt la séance avec le
-bulletin. Tout ce que Voline apprend est enregistré au fur et à
-mesure dans ses bases (état FIABLE, origine « ecole »).
+les phrases écrites du programme — et enchaîne toute seule, mot après
+mot, sans que tu aies rien à presser. Ctrl+C clôt la séance : tout ce
+que Voline a appris est déjà enregistré dans ses bases (état FIABLE,
+origine « ecole »), et la prochaine séance reprendra au mot exact.
 """
 
 import sys
@@ -60,7 +61,8 @@ def principal() -> int:
             print("École fermée. Voline n'oublie rien de ses leçons !")
             return 0
         if choix == "tout":
-            print("Tape « stop » à tout moment pour clôturer la séance.")
+            print("La maîtresse enchaîne toute seule — Ctrl+C pour arrêter "
+                  "et tout garder en mémoire.")
             for matiere in matieres:
                 if ecole.programme_termine(matiere):
                     continue
@@ -88,7 +90,8 @@ def principal() -> int:
         if ecole.programme_termine(matiere):
             print("Programme déjà terminé pour cette matière !")
             continue
-        print("Tape « stop » à tout moment pour clôturer la séance.")
+        print("La maîtresse enchaîne toute seule — Ctrl+C pour arrêter "
+              "et tout garder en mémoire.")
         ecole.faire_toutes_les_lecons(matiere)
         try:
             encore = input("\nEncore ? (oui / non) : ").strip().lower()

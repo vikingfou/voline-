@@ -65,9 +65,11 @@ python ecole.py
 ```
 
 Tu choisis la matière (français, bourse), la maîtresse donne la leçon,
-Voline enregistre (état **FIABLE**, origine « école » — c'est du cours),
-et « stop » clôt la séance avec le bulletin. La progression est sauvegardée :
-la prochaine séance reprend où la précédente s'est arrêtée.
+Voline enregistre (état **FIABLE**, origine « école » — c'est du cours).
+La leçon est **totalement continue** : rien à presser, elle apprend mot
+après mot sans s'arrêter. **Ctrl+C** clôt la séance : tout est déjà
+enregistré, et la prochaine reprend **au mot exact** où elle s'était
+arrêtée.
 
 ## Une API universelle pour toutes les IA
 

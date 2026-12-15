@@ -85,9 +85,23 @@ def creer_scolarite(dossier, fonction_maitresse=lambda c: ""):
         dossier_bases=os.path.join(dossier, "bases"),
         dossier_donnees=os.path.join(dossier, "data"),
         fonction_recherche=lambda mot: None)
-    return Scolarite(discussion,
-                     dossier_donnees=os.path.join(dossier, "data"),
-                     fonction_maitresse=fonction_maitresse)
+    ecole = Scolarite(discussion,
+                      dossier_donnees=os.path.join(dossier, "data"),
+                      fonction_maitresse=fonction_maitresse)
+    ecole.pause = 0.0  # pas d'attente dans les tests
+    return ecole
+
+
+def afficher_qui_arrete_apres(nombre_mots):
+    """Fonction afficher qui simule Ctrl+C apres N mots recites."""
+    compteur = {"voline": 0}
+
+    def afficher(texte):
+        if texte.startswith("VOLINE :"):
+            compteur["voline"] += 1
+            if compteur["voline"] >= nombre_mots:
+                raise KeyboardInterrupt
+    return afficher
 
 
 class TesterEcole(unittest.TestCase):
@@ -100,9 +114,7 @@ class TesterEcole(unittest.TestCase):
 
     def tester_lecon_enregistre_fiable_origine_ecole(self):
         ecole = creer_scolarite(self.dossier)
-        entrez = lambda texte: ""  # avance sans jamais dire stop
-        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None,
-                                     ecouter=entrez)
+        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None)
         self.assertIsNotNone(bulletin)
         for mot, definition in LECONS["francais"][0]["mots"]:
             entree = ecole.discussion.connaissances.definition_de(mot)
@@ -110,21 +122,21 @@ class TesterEcole(unittest.TestCase):
             self.assertEqual(entree["etat"], "fiable")
             self.assertEqual(entree["origine"], "ecole")
 
-    def tester_stop_interrompt_la_lecon(self):
+    def tester_ctrl_c_interrompt_la_lecon(self):
+        """Ctrl+C apres le 1er mot : le mot est GARDI, on reprendra au 2e."""
         ecole = creer_scolarite(self.dossier)
-        reponses = iter(["stop"])
-        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None,
-                                     ecouter=lambda t: next(reponses))
-        # stop a la validation du premier mot : le mot n'est pas valide,
-        # il sera re-presente ; meme lecon
+        bulletin = ecole.faire_lecon(
+            "francais", afficher=afficher_qui_arrete_apres(1))
+        self.assertTrue(ecole.stop_demande)
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
         self.assertEqual(ecole.mot_de_depart("francais"), 1)
         self.assertIn("Mots appris : 1", bulletin)
+        entree = ecole.discussion.connaissances.definition_de("fiable")
+        self.assertEqual(entree["etat"], "fiable")
 
     def tester_progression_sauvegardee(self):
         ecole = creer_scolarite(self.dossier)
-        ecole.faire_lecon("francais", afficher=lambda t: None,
-                          ecouter=lambda t: "")
+        ecole.faire_lecon("francais", afficher=lambda t: None)
         nouveau = Scolarite(
             ecole.discussion,
             dossier_donnees=os.path.join(self.dossier, "data"),
@@ -142,8 +154,7 @@ class TesterEcole(unittest.TestCase):
         ecole = creer_scolarite(
             self.dossier, fonction_maitresse=lambda c: "Formulation live.")
         sorties = []
-        ecole.faire_lecon("francais", afficher=sorties.append,
-                          ecouter=lambda t: "stop")
+        ecole.faire_lecon("francais", afficher=sorties.append)
         self.assertTrue(any("Formulation live." in s for s in sorties))
 
 
@@ -162,17 +173,16 @@ class TesterLeconsEnchainees(unittest.TestCase):
     def tester_toutes_les_lecons_s_enchainent(self):
         ecole = creer_scolarite(self.dossier)
         fini = ecole.faire_toutes_les_lecons(
-            "francais", afficher=lambda t: None, ecouter=lambda t: "")
+            "francais", afficher=lambda t: None)
         self.assertTrue(fini)
         self.assertEqual(ecole.numero_prochaine_lecon("francais"),
                          len(LECONS["francais"]))
         self.assertTrue(ecole.programme_termine("francais"))
 
-    def tester_stop_casse_la_chaine(self):
+    def tester_ctrl_c_casse_la_chaine(self):
         ecole = creer_scolarite(self.dossier)
         fini = ecole.faire_toutes_les_lecons(
-            "francais", afficher=lambda t: None,
-            ecouter=lambda t: "stop")
+            "francais", afficher=afficher_qui_arrete_apres(1))
         self.assertFalse(fini)
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
         self.assertEqual(ecole.mot_de_depart("francais"), 1)
@@ -186,26 +196,19 @@ class TesterRepriseAuMotPres(unittest.TestCase):
     def tearDown(self):
         self._dossier.cleanup()
 
-    def tester_stop_milieu_de_lecon_reprend_au_bon_mot(self):
+    def tester_ctrl_c_milieu_de_lecon_reprend_au_bon_mot(self):
         ecole = creer_scolarite(self.dossier)
-        # avance 3 mots puis stop : entre = 2 avances + 1 stop
-        reponses = iter(["", "", "stop"])
-        ecole.faire_lecon("francais", afficher=lambda t: None,
-                          ecouter=lambda t: next(reponses))
+        # Ctrl+C apres le 3e mot recite : les 3 mots sont gardes
+        ecole.faire_lecon("francais", afficher=afficher_qui_arrete_apres(3))
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 0)
-        # deux mots valides, le troisieme presente mais non valide :
-        # il sera re-propose
         self.assertEqual(ecole.mot_de_depart("francais"), 3)
-        # rien de plus a verifier ici : la suite est teste par la relance
 
-        # relance : la même leçon reprend au 4e mot
-        ecoutés = []
-        bulletin = ecole.faire_lecon(
-            "francais", afficher=lambda t: None,
-            ecouter=lambda t: (ecoutés.append(t) or ""))
+        # relance : la même leçon reprend au 4e mot et la termine
+        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None)
         self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)
+        self.assertIn("Mots appris : 3", bulletin)
         mots_renseignés = [mot for mot, _ in LECONS["francais"][0]["mots"]]
-        # les 6 mots sont bien tous connus, dont les 3 derniers re-présentés
+        # les 6 mots sont bien tous connus
         for mot in mots_renseignés:
             entree = ecole.discussion.connaissances.definition_de(mot)
             self.assertTrue(entree["definition"], mot)
@@ -223,8 +226,7 @@ class TesterMotsEcoleDansLaConversation(unittest.TestCase):
 
     def tester_voline_repond_aux_mots_de_lecole(self):
         ecole = creer_scolarite(self.dossier)
-        ecole.faire_lecon("francais", afficher=lambda t: None,
-                          ecouter=lambda t: "")
+        ecole.faire_lecon("francais", afficher=lambda t: None)
         for question, mot in [("c'est quoi fiable ?", "fiable"),
                               ("que signifie forte ?", "forte"),
                               ("c'est quoi rapide ?", "rapide")]:
