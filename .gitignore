@@ -4,3 +4,7 @@ data/
 bases/*.sqlite
 cle_api.txt
 api.json
+frwiktionary.xml.bz2
+*.bz2
+*.sqlite
+*.sqlite.gz

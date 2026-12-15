@@ -182,7 +182,11 @@ def construire(chemin_dump=FICHIER_DUMP, chemin_sortie=FICHIER_SORTIE):
 
 if __name__ == "__main__":
     chemin = sys.argv[1] if len(sys.argv) > 1 else FICHIER_DUMP
-    telecharger_dump()
-    construire(chemin)
+    if len(sys.argv) > 1:
+        # le dump est deja fourni : pas de telechargement
+        construire(chemin)
+    else:
+        telecharger_dump()
+        construire(chemin)
     print("Voline peut maintenant lire son grand dictionnaire dans "
           "data/lexique.sqlite.")
