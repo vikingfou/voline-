@@ -10,23 +10,17 @@ possède une petite banque de formulations : Voline en choisit une au
 hasard. Les tests peuvent fixer le hasard avec fixer_aleatoire(graine).
 """
 
-import random
-
-from voline.linguistique.grammaire import article_indefini
-
-# Le générateur de hasard de Voline : on garde un objet dédié pour que
-# les tests puissent le remplacer par une version déterministe.
-_ALEA = random.Random()
+from voline.generation import hasard
+from voline.linguistique.grammaire import article_indefini, pronom_sujet
 
 
 def fixer_aleatoire(graine=None) -> None:
     """Fixe le hasard (graine donnée) ou le rend à nouveau imprévisible."""
-    global _ALEA
-    _ALEA = random.Random(graine)
+    hasard.fixer(graine)
 
 
 def _choisir(formulations: tuple) -> str:
-    return _ALEA.choice(formulations)
+    return hasard.choisir(formulations)
 
 
 def majuscule(texte: str) -> str:
@@ -84,9 +78,32 @@ def reponse_identite() -> str:
     ))
 
 
+def suffixe_confiance(etat: str) -> str:
+    """La note de confiance à coller à la fin d'une définition
+    (vide quand la connaissance est fiable)."""
+    if etat == "entendu":
+        return _choisir((
+            " (C'est ce que tu m'as appris : dis-moi « c'est vrai » "
+            "si tu me le confirmes.)",
+            " (Je le garde comme ce que tu m'as appris : un "
+            "« c'est vrai » et je le crois à fond.)",
+            " (C'est encore tout frais, tu m'as appris ça : dis "
+            "« c'est vrai » pour confirmer.)",
+        ))
+    if etat == "a_verifier":
+        return _choisir((
+            " (Trouvé sur Internet : à confirmer ensemble.)",
+            (" (Ça vient d'Internet, je le garde « à vérifier » : "
+             "on validera ensemble si tu veux.)"),
+            " (Source : Internet. À confirmer ensemble quand tu veux.)",
+        ))
+    return ""
+
+
 def reponse_definition(mot: str, definition: str, etat: str,
                        genre: str = "inconnu", categorie: str = "nom",
-                       genre_premier_mot: str = "") -> str:
+                       genre_premier_mot: str = "",
+                       annoncer_etat: bool = True) -> str:
     """Présente une connaissance en annonçant son niveau de confiance
     quand il n'est pas encore fiable.
 
@@ -124,22 +141,8 @@ def reponse_definition(mot: str, definition: str, etat: str,
         )
     phrase = _choisir(formulations)
 
-    if etat == "entendu":
-        phrase += _choisir((
-            " (C'est ce que tu m'as appris : dis-moi « c'est vrai » "
-            "si tu me le confirmes.)",
-            " (Je le garde comme ce que tu m'as appris : un "
-            "« c'est vrai » et je le crois à fond.)",
-            " (C'est encore tout frais, tu m'as appris ça : dis "
-            "« c'est vrai » pour confirmer.)",
-        ))
-    elif etat == "a_verifier":
-        phrase += _choisir((
-            " (Trouvé sur Internet : à confirmer ensemble.)",
-            (" (Ça vient d'Internet, je le garde « à vérifier » : "
-             "on validera ensemble si tu veux.)"),
-            " (Source : Internet. À confirmer ensemble quand tu veux.)",
-        ))
+    if annoncer_etat:
+        phrase += suffixe_confiance(etat)
     return phrase
 
 
@@ -168,6 +171,21 @@ def reponse_apprentissage(mot: str, definition: str) -> str:
         (f"C'est noté ! {mot}, ça sera {definition} dans ma tête. "
          "Pour l'instant c'est « entendu » : un petit « c'est vrai » "
          "et ce sera fiable."),
+    ))
+
+
+def reponse_deja_vu(mot: str, definition: str,
+                    genre: str = "inconnu") -> str:
+    """Quand on redemande tout de suite le même mot : Voline évite de
+    répéter sa phrase mot pour mot, et utilise parfois le pronom qui
+    remplace le mot (il, elle, ça) selon son genre."""
+    pronom_cap = majuscule(pronom_sujet(genre))
+    return _choisir((
+        (f"On vient d'en parler : {mot}, c'est {definition}. "
+         "Tu veux que je détaille ?"),
+        f"Tu veux en reparler ? {majuscule(mot)} : {definition}.",
+        (f"Alors, {mot}, c'est toujours {definition} ! "
+         f"{pronom_cap} t'intéresse encore ?"),
     ))
 
 

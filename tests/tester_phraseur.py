@@ -158,6 +158,37 @@ class TesterBanqueDeFormulations(unittest.TestCase):
             self.assertIn("rsi", reponse.lower())
             self.assertIn("indicateur technique", reponse)
 
+    # ---- le mot redemandé tout de suite : le pronom prend le relais ------
+
+    def test_deja_vu_garde_le_mot_et_la_definition(self):
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_deja_vu(
+                "table", "meuble avec des pieds", genre="f")
+            self.assertIn("table", reponse.lower())
+            self.assertIn("meuble avec des pieds", reponse)
+
+    def test_deja_vu_utilise_le_pronom_du_bon_genre(self):
+        vus = set()
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            vus.add(phraseur.reponse_deja_vu(
+                "table", "meuble", genre="f"))
+        self.assertTrue(any("Elle" in v for v in vus),
+                        "Le pronom féminin n'est jamais sorti")
+        vus = set()
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            vus.add(phraseur.reponse_deja_vu("chat", "félin", genre="m"))
+        self.assertTrue(any("Il " in v for v in vus),
+                        "Le pronom masculin n'est jamais sorti")
+        vus = set()
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            vus.add(phraseur.reponse_deja_vu("rsi", "un indicateur"))
+        self.assertTrue(any("Ça " in v for v in vus),
+                        "Le pronom neutre n'est jamais sorti")
+
     # ---- Voline ne répète pas toujours la même phrase --------------------
 
     def test_les_formulations_changent_d_un_tir_a_l_autre(self):

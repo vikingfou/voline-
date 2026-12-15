@@ -71,3 +71,55 @@ def conjuguer_present(lemme: str, pronom: str) -> str:
     if lemme.endswith("er"):
         return lemme[:-2] + TERMINAISONS_ER.get(pronom, "e")
     return lemme
+
+
+# Pronoms qui remplacent un mot connu : « le chat » -> « il ».
+PRONOMS_SUJET = {("m", "s"): "il", ("f", "s"): "elle",
+                 ("m", "p"): "ils", ("f", "p"): "elles"}
+
+
+def pronom_sujet(genre: str = "m", nombre: str = "s") -> str:
+    """Le pronom qui remplace le mot : il, elle, ça, ils, elles."""
+    if nombre == "p":
+        return PRONOMS_SUJET.get(("f" if genre == "f" else "m", "p"), "ils")
+    return PRONOMS_SUJET.get((genre, "s"), "ça")
+
+
+# Adjectifs qui ne suivent pas la règle régulière :
+# masculin singulier -> (féminin, pluriel masculin, pluriel féminin).
+ACCORDS_ADJECTIFS = {
+    "beau": ("belle", "beaux", "belles"),
+    "nouveau": ("nouvelle", "nouveaux", "nouvelles"),
+    "vieux": ("vieille", "vieux", "vieilles"),
+    "fou": ("folle", "fous", "folles"),
+    "mou": ("molle", "mous", "molles"),
+    "blanc": ("blanche", "blancs", "blanches"),
+    "bon": ("bonne", "bons", "bonnes"),
+    "gentil": ("gentille", "gentils", "gentilles"),
+    "favori": ("favorite", "favoris", "favorites"),
+    "frais": ("fraîche", "frais", "fraîches"),
+    "public": ("publique", "publics", "publiques"),
+    "turc": ("turque", "turcs", "turques"),
+    "gros": ("grosse", "gros", "grosses"),
+}
+
+
+def accorder_adjectif(adjectif: str, genre: str = "m",
+                      nombre: str = "s") -> str:
+    """Accorde un adjectif : noir -> noire / noirs / noires, avec les
+    exceptions courantes (beau -> belle, blanc -> blanche...)."""
+    if not adjectif:
+        return adjectif
+    base = adjectif.lower()
+    if base in ACCORDS_ADJECTIFS:
+        feminin, pluriel_m, pluriel_f = ACCORDS_ADJECTIFS[base]
+        if nombre == "p":
+            return pluriel_f if genre == "f" else pluriel_m
+        return feminin if genre == "f" else base
+    # Règles régulières : -e au féminin, -s au pluriel (-es au fém. pl.).
+    feminin = base if base.endswith("e") else base + "e"
+    if nombre == "p":
+        if genre == "f":
+            return feminin if feminin.endswith("s") else feminin + "s"
+        return base if base.endswith(("s", "x", "z")) else base + "s"
+    return feminin if genre == "f" else base

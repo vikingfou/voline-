@@ -105,6 +105,47 @@ class TestDiscussion(unittest.TestCase):
         self.discussion.traiter("la table est un meuble avec des pieds")
         reponse = self.discussion.traiter("c'est quoi une table ?")
         self.assertTrue(reponse.startswith("Une table"))
+class TesterEnchainements(unittest.TestCase):
+    """Étapes 2, 4 et 5 en vrai : liaisons, anti-répétition et
+    réponses en plusieurs phrases."""
+
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp()
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier, "bases"),
+            dossier_donnees=os.path.join(self.dossier, "data"),
+            fonction_recherche=fausse_recherche)
+
+    def test_deux_connaissances_liees_font_une_seule_reponse(self):
+        self.discussion.traiter("le chat est un félin domestique")
+        self.discussion.traiter("le félin est un animal qui chasse")
+        reponse = self.discussion.traiter("c'est quoi un chat ?")
+        self.assertIn("félin domestique", reponse)
+        self.assertIn("animal qui chasse", reponse)
+
+    def test_redemander_le_meme_mot_change_la_tournure(self):
+        self.discussion.traiter("le chat est un félin domestique")
+        self.discussion.traiter("c'est quoi un chat ?")
+        seconde = self.discussion.traiter("c'est quoi un chat ?")
+        self.assertIn("félin domestique", seconde)
+        self.assertTrue(
+            ("d'en parler" in seconde or "reparler" in seconde
+             or "toujours" in seconde),
+            f"Tournure répétée à l'identique : {seconde}")
+
+    def test_pas_de_liaison_si_connaissances_isolees(self):
+        self.discussion.traiter("le chat est un félin domestique")
+        self.discussion.traiter("la farine est une poudre à gâteau")
+        reponse = self.discussion.traiter("c'est quoi la farine ?")
+        self.assertIn("poudre", reponse)
+        self.assertNotIn("félin", reponse)
+
+    def test_la_liaison_respecte_le_niveau_de_confiance(self):
+        # "félin" vient d'être entendu : Voline l'annonce comme tel.
+        self.discussion.traiter("le chat est un félin domestique")
+        self.discussion.traiter("le félin est un animal qui chasse")
+        reponse = self.discussion.traiter("c'est quoi un chat ?")
+        self.assertIn("tu m'as appris", reponse)
 
 
 if __name__ == "__main__":

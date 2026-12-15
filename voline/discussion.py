@@ -10,7 +10,7 @@ import os
 from voline.apprentissage.integrateur import Integrateur
 from voline.comprehension import intentions
 from voline.connaissances.base import BaseConnaissances
-from voline.generation import phraseur
+from voline.generation import enchainement, hasard, liaisons, phraseur
 from voline.linguistique.analyse import normaliser
 from voline.linguistique.lexique import Lexique
 from voline.linguistique.vocabulaire import Vocabulaire
@@ -38,6 +38,9 @@ class Discussion:
             self.fonction_recherche, self.mode_recherche = (
                 recherche_ia.creer_chaine_par_defaut())
         self.mot_en_attente = ""
+        # Le dernier mot connu qu'elle a expliqué, pour éviter de
+        # répéter la même tournure si on redemande tout de suite (étape 4).
+        self.dernier_mot_connu = None
 
     # ---- boucle principale --------------------------------------------------
 
@@ -94,10 +97,30 @@ class Discussion:
             infos_premier = self.vocabulaire.infos(premier) or {}
             genre_premier = (infos_premier.get("genre", "")
                              if infos_premier.get("categorie") == "nom" else "")
+            genre = infos.get("genre", "inconnu")
+            categorie = infos.get("categorie", "nom")
+            deja_dite = (self.dernier_mot_connu
+                         == (sujet, connue["definition"]))
+            self.dernier_mot_connu = (sujet, connue["definition"])
+            if deja_dite:
+                # Étape 4 : pas deux fois la même tournure de suite.
+                return phraseur.reponse_deja_vu(
+                    sujet, connue["definition"], genre=genre)
+            # Étapes 2 + 5 : une connaissance liée ? On enchaîne.
+            lie = liaisons.trouver_lie(sujet, connue["definition"],
+                                       self.connaissances)
+            if lie:
+                sens = hasard.choisir(
+                    ("ajout", "ajout", "consequence", "opposition"))
+                lie_complet = (lie["mot"], lie["definition"],
+                               lie["etat"], sens)
+                return enchainement.construire(
+                    sujet, connue["definition"], connue["etat"],
+                    genre=genre, categorie=categorie,
+                    genre_premier_mot=genre_premier, lie=lie_complet)
             return phraseur.reponse_definition(
                 sujet, connue["definition"], connue["etat"],
-                genre=infos.get("genre", "inconnu"),
-                categorie=infos.get("categorie", "nom"),
+                genre=genre, categorie=categorie,
                 genre_premier_mot=genre_premier)
         return self._chercher_dans_lexique(sujet)
 
