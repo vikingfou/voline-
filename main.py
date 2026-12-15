@@ -65,6 +65,12 @@ def boucle():
     print("VOLINE s'éveille...")
     discussion = Discussion()
     print(f"Vocabulaire de départ : {discussion.vocabulaire.nombre_mots()} mots.")
+    if discussion.mode_recherche == "ia":
+        print("Recherche : Gemini (clé trouvée dans cle_api.txt).")
+    else:
+        print("Recherche : Wikipédia. Astuce : pour des réponses d'IA, crée un")
+        print("  fichier cle_api.txt à la racine avec ta clé gratuite de")
+        print("  https://aistudio.google.com/app/apikey")
     print("Tape /aide pour les commandes. Apprends-lui des choses !\n")
 
     while True:

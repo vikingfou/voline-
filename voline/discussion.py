@@ -14,20 +14,26 @@ from voline.generation import phraseur
 from voline.linguistique.analyse import normaliser
 from voline.linguistique.vocabulaire import Vocabulaire
 from voline.memoire.conversation import MemoireConversation
-from voline.recherche import internet
+from voline.recherche import ia as recherche_ia
 
 
 class Discussion:
     def __init__(self, dossier_bases: str = "bases",
                  dossier_donnees: str = "data",
-                 fonction_recherche=None):
+                 fonction_recherche=None,
+                 mode_recherche: str = "internet"):
         os.makedirs(dossier_bases, exist_ok=True)
         os.makedirs(dossier_donnees, exist_ok=True)
         self.vocabulaire = Vocabulaire(os.path.join(dossier_bases, "vocabulaire.sqlite"))
         self.connaissances = BaseConnaissances(os.path.join(dossier_bases, "connaissances.sqlite"))
         self.memoire = MemoireConversation(os.path.join(dossier_donnees, "conversation.json"))
         self.apprentissage = Integrateur(self.connaissances, self.vocabulaire)
-        self.fonction_recherche = fonction_recherche or internet.chercher
+        if fonction_recherche is not None:
+            self.fonction_recherche = fonction_recherche
+            self.mode_recherche = mode_recherche
+        else:
+            self.fonction_recherche, self.mode_recherche = (
+                recherche_ia.creer_chaine_par_defaut())
         self.mot_en_attente = ""
 
     # ---- boucle principale --------------------------------------------------
@@ -122,8 +128,11 @@ class Discussion:
         self.mot_en_attente = sujet.lower()
         resume = self.fonction_recherche(sujet)
         if resume:
-            self.apprentissage.apprendre_definition(sujet, resume, origine="internet")
-            return phraseur.reponse_recherche_trouvee(sujet, resume)
+            self.apprentissage.apprendre_definition(
+                sujet, resume, origine=self.mode_recherche)
+            source = "une IA" if self.mode_recherche == "ia" else "Internet"
+            return phraseur.reponse_recherche_trouvee(sujet, resume,
+                                                      source=source)
         return phraseur.reponse_recherche_echouee(sujet)
 
     def _repondre_merci(self, analyse) -> str:

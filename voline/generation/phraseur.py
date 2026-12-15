@@ -92,10 +92,10 @@ def reponse_contradiction(mot: str) -> str:
             "version quand tu veux.")
 
 
-def reponse_recherche_trouvee(mot: str, resume: str) -> str:
-    return (f"Voici ce que j'ai trouvé sur Internet à propos de « {mot} » : "
-            f"{resume} Je l'enregistre comme « à vérifier » : on validera "
-            "ensemble si tu veux.")
+def reponse_recherche_trouvee(mot: str, resume: str, source: str = "Internet") -> str:
+    return (f"Voici ce que j'ai trouvé auprès de {source} à propos de "
+            f"« {mot} » : {resume} Je l'enregistre comme « à vérifier » : "
+            "on validera ensemble si tu veux.")
 
 
 def reponse_recherche_echouee(mot: str) -> str:

@@ -41,9 +41,9 @@ Toi   : c'est quoi la bourse ?
 VOLINE : Une bourse, c'est un marché où on échange des actions. (FIABLE)
 
 Toi   : cherche volatilité
-VOLINE : J'ai cherché « volatilité » sur Internet. Voici ce que j'ai compris :
+VOLINE : Voici ce que j'ai trouvé auprès d'une IA à propos de « volatilité » :
          ...
-         Trouvé sur Internet : à confirmer ensemble.
+         Je l'enregistre comme « à vérifier » : on validera ensemble.
 ```
 
 ## Commandes
@@ -55,6 +55,21 @@ VOLINE : J'ai cherché « volatilité » sur Internet. Voici ce que j'ai compris
 | `/profil` | Affiche ce qu'elle retient de toi (prénom, etc.) |
 | `/effacer` | Efface la mémoire de conversation |
 | `/quit` | Quitte |
+
+## Recherche : une IA pour expliquer les mots
+
+Quand tu tapes « cherche mot », Voline demande à **Gemini** (Google) de lui
+expliquer le mot en français. Sans clé, elle utilise Wikipédia.
+
+Pour activer Gemini (gratuit) :
+
+1. Crée une clé sur https://aistudio.google.com/app/apikey (compte Google)
+2. À la racine du projet, crée un fichier `cle_api.txt` contenant juste la clé
+3. Relance `python main.py` — le démarrage affiche « Recherche : Gemini »
+
+Le fichier `cle_api.txt` reste sur ton PC, il n'est jamais envoyé sur GitHub.
+Ce que Voline apprend d'une IA reste marqué « à vérifier » : une IA est une
+source, pas une vérité.
 
 ## Niveaux de confiance
 

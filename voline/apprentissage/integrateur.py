@@ -22,7 +22,8 @@ class Integrateur:
         if not mot or not definition:
             return ""
         self.vocabulaire.apprendre_nom(mot)
-        etat = ETAT_A_VERIFIER if origine == "internet" else ETAT_ENTENDU
+        etat = (ETAT_A_VERIFIER if origine in ("internet", "ia")
+                else ETAT_ENTENDU)
         self.connaissances.definir(mot, definition, etat=etat, origine=origine)
         return etat
 
