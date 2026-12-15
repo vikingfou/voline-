@@ -1,0 +1,72 @@
+"""Tests du moteur de compréhension (intentions)."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from voline.comprehension.intentions import intention
+
+
+class TestIntentions(unittest.TestCase):
+    def test_salutations(self):
+        self.assertEqual(intention("Salut !")["type"], "salutation")
+        self.assertEqual(intention("bonjour")["type"], "salutation")
+        self.assertEqual(intention("hey")["type"], "salutation")
+
+    def test_etat(self):
+        self.assertEqual(intention("comment ça va ?")["type"], "etat")
+        self.assertEqual(intention("ça va ?")["type"], "etat")
+
+    def test_prenom(self):
+        resultat = intention("je m'appelle Antonin")
+        self.assertEqual(resultat["type"], "prenom")
+        self.assertEqual(resultat["valeur"], "antonin")
+
+    def test_question_definition(self):
+        resultat = intention("c'est quoi un chat ?")
+        self.assertEqual(resultat["type"], "question_definition")
+        self.assertEqual(resultat["sujet"], "chat")
+
+        resultat = intention("qu'est-ce que la bourse ?")
+        self.assertEqual(resultat["type"], "question_definition")
+        self.assertEqual(resultat["sujet"], "bourse")
+
+        resultat = intention("que signifie volatilité ?")
+        self.assertEqual(resultat["type"], "question_definition")
+        self.assertEqual(resultat["sujet"], "volatilité")
+
+    def test_affirmation_apprentissage(self):
+        resultat = intention("le chat est un animal")
+        self.assertEqual(resultat["type"], "affirmation")
+        self.assertEqual(resultat["sujet"], "chat")
+        self.assertEqual(resultat["definition"], "animal")
+
+        resultat = intention("la bourse est un marché")
+        self.assertEqual(resultat["type"], "affirmation")
+        self.assertEqual(resultat["sujet"], "bourse")
+        self.assertEqual(resultat["definition"], "marché")
+
+    def test_validation_et_contradiction(self):
+        self.assertEqual(intention("c'est vrai")["type"], "validation")
+        self.assertEqual(intention("exact")["type"], "validation")
+        self.assertEqual(intention("c'est faux")["type"], "contradiction")
+
+    def test_recherche(self):
+        resultat = intention("cherche guillemets")
+        self.assertEqual(resultat["type"], "recherche")
+        self.assertEqual(resultat["sujet"], "guillemets")
+
+    def test_merci(self):
+        self.assertEqual(intention("merci beaucoup")["type"], "merci")
+
+    def test_inconnu(self):
+        self.assertEqual(intention("je mange une pomme verte")["type"], "inconnu")
+
+    def test_vide(self):
+        self.assertEqual(intention("   ")["type"], "vide")
+
+
+if __name__ == "__main__":
+    unittest.main()

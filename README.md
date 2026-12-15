@@ -1,125 +1,104 @@
 # VOLINE
 
-IA locale en français, avec son propre cerveau GGUF, sa mémoire persistante
-et sa personnalité. Tout tourne sur ton PC, hors ligne, sans API en ligne.
+VOLINE est une intelligence artificielle francophone construite **de zéro**, sans modèle de langage préentraîné (pas de Qwen, Mistral, Llama, ni GGUF).
 
-## Ce que VOLINE est
+Son cerveau est un **moteur linguistique** : un vocabulaire français, des règles de grammaire et de conjugaison, un moteur de compréhension, une mémoire, une base de connaissances et un générateur de phrases. Tout est écrit en Python, tout tourne en local.
 
-- **Son propre cerveau** : un modèle GGUF préentraîné (Qwen2.5-3B-Instruct,
-  ~2 Go), stocké dans `data/modeles/voline.gguf`. Remplaçable à tout moment
-  (par exemple par un GGUF spécialisé finance) via `config.json`.
-- **Une personnalité** : féminine, affirmée, drôle, directe, libre de ton.
-  Voir `voline/personnalite.py` — c'est son caractère, modifiable.
-- **Des connaissances financières** : marchés, forex, indices, matières
-  premières, crypto, analyse technique et fondamentale, tous les indicateurs
-  courants (RSI, MACD, Bollinger, Ichimoku, VWAP, Fibonacci...). Elle peut
-  te dire « ouvre un trade ici », mais **elle n'ouvre jamais de trade
-  elle-même** : tu restes le seul maître des positions.
-- **Une mémoire** : ce qu'elle sait de toi (`profil.json`), tes corrections
-  (`corrections.json`) et les derniers échanges (`historique.json`) vivent
-  dans `data/memoire/`, sur ton PC.
+## Philosophie
 
-## Installation (Windows, une seule fois)
+- **Aucun LLM préentraîné.** Voline comprend le français grâce à des règles et des bases de données que nous construisons nous-mêmes, brique par brique.
+- **Elle apprend de toi.** Tu lui enseignes des mots, des définitions, des faits. Elle les retient, les réutilise et les corrige quand l'information évolue.
+- **Elle sait ne pas savoir.** Quand elle ne connaît pas un mot, elle te le dit et te demande de lui expliquer — ou elle cherche sur Internet si tu lui demandes.
+- **Elle ne croit pas tout sur parole.** Chaque connaissance a une origine et un niveau de confiance.
 
-1. Installe Python depuis https://www.python.org/downloads/
-   (coche « Add Python to PATH » pendant l'installation).
-2. Ouvre l'invite de commandes dans le dossier de VOLINE, puis :
-   ```
-   pip install llama-cpp-python huggingface_hub
-   ```
-   Remarque honnête : si `llama-cpp-python` échoue à s'installer sur
-   Windows, il faut soit des Build Tools (C++), soit récupérer un fichier
-   `.whl` précompilé correspondant à ta version de Python sur
-   https://github.com/abetlen/llama-cpp-python/releases et faire
-   `pip install nom_du_fichier.whl`.
-3. Télécharge le cerveau de VOLINE (~2 Go, une seule fois) :
-   ```
-   python telecharger_modele.py
-   ```
+## Installation
 
-## Discussion
+Aucune dépendance. Il faut juste **Python 3** (testé avec Python 3.12+).
 
-```
+```bash
 python main.py
 ```
 
-Pendant la conversation :
+Les bases de données SQLite (vocabulaire, connaissances) sont créées automatiquement au premier lancement dans `bases/`.
+
+## Exemple de conversation
+
+```
+Toi   : salut
+VOLINE : Salut ! Moi c'est Voline. Et toi, comment tu t'appelles ?
+
+Toi   : je m'appelle Kevin
+VOLINE : Enchanté Kevin ! Ravi de faire ta connaissance.
+
+Toi   : la bourse est un marché où on échange des actions
+VOLINE : J'ai retenu : « bourse », c'est « marché où on échange des actions ».
+         C'est ce que tu m'as appris : dis-moi « c'est vrai » pour confirmer.
+
+Toi   : c'est vrai
+VOLINE : Parfait, je considère maintenant cette information comme fiable.
+
+Toi   : c'est quoi la bourse ?
+VOLINE : Une bourse, c'est un marché où on échange des actions. (FIABLE)
+
+Toi   : cherche volatilité
+VOLINE : J'ai cherché « volatilité » sur Internet. Voici ce que j'ai compris :
+         ...
+         Trouvé sur Internet : à confirmer ensemble.
+```
+
+## Commandes
 
 | Commande | Effet |
 |---|---|
-| `/aide` | liste des commandes |
-| `/profil` | ce que VOLINE sait de toi |
-| `/retiens prenom Antonin` | lui faire retenir un fait |
-| `/correction texte` | lui faire retenir une correction |
-| `/oublier prenom` | effacer un fait |
-| `/memoire effacer` | effacer toute la mémoire |
-| `/quit` | partir |
+| `/aide` | Affiche l'aide |
+| `/connaissances` | Liste tout ce que Voline sait, avec l'état de chaque connaissance |
+| `/profil` | Affiche ce qu'elle retient de toi (prénom, etc.) |
+| `/effacer` | Efface la mémoire de conversation |
+| `/quit` | Quitte |
 
-## Configuration (`config.json`)
+## Niveaux de confiance
 
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `modele` | `data/modeles/voline.gguf` | chemin du cerveau GGUF |
-| `depot_huggingface` | `Qwen/Qwen2.5-3B-Instruct-GGUF` | dépôt du modèle |
-| `fichier_huggingface` | `qwen2.5-3b-instruct-q4_k_m.gguf` | fichier du dépôt (joker `*` accepté) |
-| `contexte` | 4096 | taille de mémoire de conversation du modèle |
-| `temperature` | 0.8 | créativité (0 = figé, 1+ = spontané) |
-| `top_p` | 0.95 | diversité des mots choisis |
-| `max_reponse` | 512 | longueur maximale d'une réponse |
-| `nb_echanges_memoire` | 8 | échanges récents dont VOLINE se souvient |
-| `threads` | 0 | 0 = laisser Python choisir |
-| `gpu_couches` | -1 | -1 = tout envoyer sur le GPU (carte NVIDIA avec version CUDA de llama-cpp-python) ; 0 = processeur uniquement |
+Chaque connaissance porte son origine et son état :
 
-## Carte graphique NVIDIA (fortement recommandé)
+| État | Signification |
+|---|---|
+| `entendu` | Voline l'a appris de toi, mais tu ne l'as pas confirmé |
+| `à vérifier` | Venu d'Internet, à valider ensemble |
+| `FIABLE` | Confirmé explicitement (« c'est vrai ») |
 
-Avec une carte NVIDIA, installe la version CUDA de llama-cpp-python :
-VOLINE tourne alors sur le GPU, 10 à 20 fois plus vite.
+« c'est faux » supprime une connaissance fausse. Voline ne présente jamais une information « entendue » comme une vérité.
 
-1. Vérifie ton pilote : `nvidia-smi` (le numéro « CUDA Version » en
-   haut à droite indique ce que ton pilote accepte)
-2. Installe la version adaptée :
-   - CUDA Version ≥ 12.4 → wheel de la release `v0.3.37-cu124`
-   - CUDA Version ≥ 11.8 → wheel de la release `v0.3.37-cu118`
-   Par exemple :
-   ```
-   pip install https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.37-cu124/llama_cpp_python-0.3.37-py3-none-win_amd64.whl
-   ```
-3. Laisse `"gpu_couches": -1` dans config.json (défaut).
-   Sur une machine sans GPU, cette valeur est ignorée : VOLINE
-   repasse automatiquement sur le processeur.
-
-Un 3B Q4_K_M tient entièrement dans la mémoire vidéo d'une RTX 3060 (12 Go).
-
-## Changer de cerveau
-
-Mets un autre fichier GGUF dans `data/modeles/` et pointe la clé `modele`
-de `config.json` vers lui. Pour en télécharger un autre depuis Hugging Face,
-change `depot_huggingface` et `fichier_huggingface` puis relance
-`python telecharger_modele.py`. Un GGUF spécialisé finance remplacera le
-modèle généraliste quand un modèle de qualité sera identifié.
-
-## Structure du projet
+## Architecture
 
 ```
-main.py                    la conversation
-telecharger_modele.py      télécharge le cerveau GGUF
-construire_corpus.py       assemble le corpus d'entraînement
-entrainement/              les échanges qui apprendront à VOLINE à parler
-voline/configuration.py    lecture de config.json
-voline/personnalite.py     le caractère de VOLINE
-voline/moteur.py           chargement du GGUF et génération
-voline/memoire.py          mémoire persistante (JSON)
-tests/                     tests automatisés
+voline/
+├── linguistique/     # vocabulaire, grammaire, analyse de texte
+├── comprehension/    # détection des intentions (question, affirmation...)
+├── connaissances/    # base de définitions et de faits (SQLite)
+├── memoire/          # mémoire conversationnelle et profil (JSON)
+├── apprentissage/    # intégration des nouvelles connaissances
+├── recherche/        # consultation d'Internet (Wikipédia FR)
+├── generation/       # formulation des réponses
+└── discussion.py     # le chef d'orchestre qui relie tout
 ```
 
-`data/` (cerveau + mémoire) n'est pas versionné : tout ce que VOLINE
-apprend reste sur ton PC.
+Chaque moteur est indépendant et remplaçable : on pourra les améliorer sans jamais reconstruire l'ensemble.
 
-## Les règles du projet
+## Stockage
 
-- VOLINE conseille, propose, a des avis tranchés — mais n'exécute jamais
-  de trade.
-- Elle ne présente jamais une hypothèse comme une certitude : les marchés
-  restent imprévisibles.
-- La plateforme de bourse (graphiques, cTrader) viendra plus tard :
-  d'abord on rend VOLINE prête.
+- `bases/` : les bases SQLite (vocabulaire, connaissances) — créées sur ton PC, non versionnées.
+- `data/` : la mémoire de conversation — sur ton PC, non versionnée.
+
+Ce que Voline apprend reste chez toi.
+
+## Règles du projet
+
+- Construction **progressive** : on comprend chaque brique avant de passer à la suivante.
+- Voline **avoue ne pas savoir** plutôt que d'inventer.
+- La plateforme bourse (Stella, cTrader) viendra **ensuite**, quand Voline saura communiquer correctement. Le projet de bot de trading est en pause, pas abandonné — et Voline n'ouvrira jamais de trade elle-même.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests
+```

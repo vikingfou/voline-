@@ -1,24 +1,25 @@
-"""VOLINE — conversation en direct, dans le terminal.
+"""VOLINE — version moteur linguistique, conversation en direct.
 
 Lancement :
     python main.py
 
-Commandes pendant la discussion :
-    /aide               affiche les commandes
-    /profil             montre ce que VOLINE sait de toi
-    /retiens cle valeur  fait retenir un fait (« /retiens prenom Antonin »)
-    /correction texte   fait retenir une correction
-    /oublier cle        efface un fait du profil
-    /memoire effacer    efface toute la mémoire
-    /quit               quitte VOLINE
+VOLINE apprend pendant que vous discutez :
+    « la bourse est un marché »   -> elle enregistre (état « entendu »)
+    « c'est vrai »                -> la connaissance devient « fiable »
+    « c'est faux »                -> elle oublie et demande la bonne version
+    « cherche chat »              -> elle consulte Internet (Wikipédia)
+
+Commandes :
+    /aide             liste des commandes
+    /connaissances    tout ce que VOLINE sait, avec niveaux de confiance
+    /profil           ce qu'elle sait de toi
+    /effacer          vide l'historique de conversation
+    /quit             quitte
 """
 
 import sys
 
-from voline.configuration import charger_config, ErreurConfiguration, resoudre_chemin
-from voline.memoire import Memoire
-from voline.moteur import creer_moteur, ErreurMoteur, MESSAGE_MODELE_MANQUANT
-from voline.personnalite import PROMPT_SYSTEME
+from voline.discussion import Discussion
 
 BANNIERE = r"""
   ██╗   ██╗ ██████╗ ██╗     ██╗███╗   ██╗███████╗
@@ -27,113 +28,81 @@ BANNIERE = r"""
   ╚██╗ ██╔╝██║   ██║██║     ██║██║╚██╗██║██╔══╝
    ╚████╔╝ ╚██████╔╝███████╗██║██║ ╚████║███████╗
     ╚═══╝   ╚═════╝ ╚═════╝ ╚═╝╚═╝  ╚═══╝╚══════╝
-     IA locale · cerveau GGUF · mémoire persistante
+   moteur linguistique · sans LLM · 100% Python pur
 """
 
 AIDE = """Commandes :
-  /profil              ce que VOLINE sait de toi
-  /retiens cle valeur   retient un fait (« /retiens prenom Antonin »)
-  /correction texte     retient une correction
-  /oublier cle          efface un fait du profil
-  /memoire effacer      efface toute la mémoire
-  /quit                 quitte"""
+  /connaissances      tout ce que VOLINE sait (avec niveaux de confiance)
+  /profil             ce qu'elle sait de toi
+  /effacer            vide l'historique de conversation
+  /quit               quitte
+
+Pour apprendre : « X est ... » puis « c'est vrai » (ou « c'est faux »)
+Pour chercher :  « cherche mot »"""
 
 
-def afficher_profil(memoire: Memoire):
-    if not memoire.profil and not memoire.corrections:
+def afficher_connaissances(discussion):
+    tout = discussion.connaissances.tout()
+    if not tout:
+        print("VOLINE ne connaît encore aucune définition.")
+        return
+    symboles = {"entendu": "entendu", "a_verifier": "à vérifier", "fiable": "FIABLE"}
+    for entree in tout:
+        print(f"  {entree['mot']} = {entree['definition']}  [{symboles.get(entree['etat'], entree['etat'])}]")
+
+
+def afficher_profil(discussion):
+    profil = discussion.memoire.donnees["profil"]
+    if not profil:
         print("VOLINE ne sait encore rien de toi.")
         return
-    for cle, valeur in memoire.profil.items():
+    for cle, valeur in profil.items():
         print(f"  {cle} : {valeur}")
-    for correction in memoire.corrections:
-        print(f"  correction : {correction}")
-
-
-def traiter_commande(entree: str, memoire: Memoire) -> bool:
-    """Exécute une commande. Renvoie False pour quitter."""
-    parties = entree.split(maxsplit=2)
-    commande = parties[0].lower()
-
-    if commande == "/quit":
-        print("VOLINE : à plus tard... ne fais pas de bêtises sans moi.")
-        return False
-    if commande == "/aide":
-        print(AIDE)
-    elif commande == "/profil":
-        afficher_profil(memoire)
-    elif commande == "/retiens":
-        if len(parties) < 3:
-            print("Utilisation : /retiens cle valeur")
-        else:
-            memoire.retenir(parties[1], parties[2])
-            print(f"Retenu : {parties[1]} → {parties[2]}")
-    elif commande == "/correction":
-        if len(parties) < 2:
-            print("Utilisation : /correction texte")
-        else:
-            memoire.corriger(parties[1])
-            print("Correction retenue.")
-    elif commande == "/oublier":
-        if len(parties) < 2:
-            print("Utilisation : /oublier cle")
-        elif memoire.oublier(parties[1]):
-            print(f"Oublié : {parties[1]}")
-        else:
-            print(f"Je n'avais rien retenu sous « {parties[1]} ».")
-    elif commande == "/memoire" and len(parties) > 1 and parties[1] == "effacer":
-        memoire.effacer_tout()
-        print("Mémoire entièrement effacée.")
-    else:
-        print(f"Commande inconnue : {commande} (tape /aide)")
-    return True
 
 
 def boucle():
     print(BANNIERE)
-
-    try:
-        config = charger_config()
-        memoire = Memoire(dossier=resoudre_chemin("data/memoire"))
-    except ErreurConfiguration as erreur:
-        print(f"[ERREUR] Configuration : {erreur}")
-        input("Appuyez sur une touche pour continuer...")
-        return 1
-
-    print("VOLINE charge son cerveau... (quelques secondes)")
-    try:
-        moteur = creer_moteur(
-            {**config, "modele": resoudre_chemin(config["modele"])},
-            PROMPT_SYSTEME)
-    except ErreurMoteur as erreur:
-        print(f"[ERREUR] VOLINE ne peut pas démarrer.\n\n{erreur or MESSAGE_MODELE_MANQUANT}")
-        input("Appuyez sur une touche pour continuer...")
-        return 1
-
-    print("VOLINE est prête. Tape /aide pour les commandes, /quit pour partir.\n")
+    print("VOLINE s'éveille...")
+    discussion = Discussion()
+    print(f"Vocabulaire de départ : {discussion.vocabulaire.nombre_mots()} mots.")
+    print("Tape /aide pour les commandes. Apprends-lui des choses !\n")
 
     while True:
         try:
             entree = input("Toi   : ").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\nVOLINE : à plus tard !")
+            print("\nVOLINE : à plus tard, j'oublie rien de ce qu'on a appris !")
             break
 
         if not entree:
             continue
+
+        commande = entree.lower()
+        if commande == "/quit":
+            print("VOLINE : à plus tard, j'oublie rien de ce qu'on a appris !")
+            break
+        if commande == "/aide":
+            print(AIDE)
+            continue
+        if commande == "/connaissances":
+            afficher_connaissances(discussion)
+            continue
+        if commande == "/profil":
+            afficher_profil(discussion)
+            continue
+        if commande == "/effacer":
+            discussion.memoire.effacer()
+            print("Historique de conversation effacé.")
+            continue
         if entree.startswith("/"):
-            if not traiter_commande(entree, memoire):
-                break
+            print(f"Commande inconnue : {entree} (tape /aide)")
             continue
 
-        historique = memoire.derniers_echanges(config["nb_echanges_memoire"])
         try:
-            reponse = moteur.generer(historique, memoire.souvenir_texte())
+            reponse = discussion.traiter(entree)
         except Exception as erreur:
             print(f"[VOLINE a buggé] {erreur}")
             continue
-
-        memoire.ajouter_echange("user", entree)
-        memoire.ajouter_echange("assistant", reponse)
         print(f"VOLINE : {reponse}\n")
 
     return 0

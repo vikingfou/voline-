@@ -1,0 +1,111 @@
+"""Tests de bout en bout : la discussion complète de VOLINE."""
+
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from voline.connaissances.base import ETAT_A_VERIFIER, ETAT_ENTENDU, ETAT_FIABLE
+from voline.discussion import Discussion
+
+
+def fausse_recherche(mot):
+    return {"chat": "Le chat est un mammifère carnivore de la famille des félins.",
+            "vide": ""}.get(mot.lower(), "")
+
+
+class TestDiscussion(unittest.TestCase):
+    def setUp(self):
+        self.dossier = tempfile.mkdtemp()
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier, "bases"),
+            dossier_donnees=os.path.join(self.dossier, "data"),
+            fonction_recherche=fausse_recherche)
+
+    def test_salutation_demande_le_prenom(self):
+        reponse = self.discussion.traiter("bonjour")
+        self.assertIn("Voline", reponse)
+        self.assertIn("t'appelles", reponse)
+
+    def test_elle_rememorise_le_prenom(self):
+        self.discussion.traiter("je m'appelle Antonin")
+        reponse = self.discussion.traiter("bonjour")
+        self.assertIn("Antonin", reponse)
+
+    def test_elle_repond_a_son_nom(self):
+        reponse = self.discussion.traiter("comment tu t'appelles ?")
+        self.assertIn("Voline", reponse)
+
+    def test_apprentissage_definition(self):
+        reponse = self.discussion.traiter("le chat est un félin domestique")
+        self.assertIn("noté", reponse.lower())
+        connue = self.discussion.connaissances.definition_de("chat")
+        self.assertEqual(connue["definition"], "félin domestique")
+        self.assertEqual(connue["etat"], ETAT_ENTENDU)
+
+    def test_definition_connue_annonce_son_etat(self):
+        self.discussion.traiter("le chat est un félin domestique")
+        reponse = self.discussion.traiter("c'est quoi un chat ?")
+        self.assertIn("félin domestique", reponse)
+        self.assertIn("tu m'as appris", reponse)
+
+    def test_definition_inconnue_propose_apprendre_ou_chercher(self):
+        reponse = self.discussion.traiter("c'est quoi un guillemet ?")
+        self.assertIn("guillemet", reponse)
+        self.assertIn("cherche", reponse)
+
+    def test_validation_rend_fiable(self):
+        self.discussion.traiter("le chat est un félin domestique")
+        reponse = self.discussion.traiter("c'est vrai")
+        self.assertIn("fiable", reponse)
+        self.assertEqual(
+            self.discussion.connaissances.definition_de("chat")["etat"],
+            ETAT_FIABLE)
+
+    def test_contradiction_oublie(self):
+        self.discussion.traiter("le chat est un chien")
+        reponse = self.discussion.traiter("c'est faux")
+        self.assertIn("oublie", reponse.lower())
+        self.assertIsNone(self.discussion.connaissances.definition_de("chat"))
+
+    def test_recherche_internet_enregistre_a_verifier(self):
+        reponse = self.discussion.traiter("cherche chat")
+        self.assertIn("Internet", reponse)
+        connue = self.discussion.connaissances.definition_de("chat")
+        self.assertEqual(connue["etat"], ETAT_A_VERIFIER)
+        self.assertEqual(connue["origine"], "internet")
+
+    def test_recherche_sans_reseau(self):
+        self.discussion.fonction_recherche = lambda mot: ""
+        reponse = self.discussion.traiter("cherche zygomatique")
+        self.assertIn("pas réussi", reponse)
+
+    def test_mots_inconnus_provoquent_une_question(self):
+        reponse = self.discussion.traiter("j'ai vu un xylophone bizarre")
+        self.assertIn("xylophone", reponse)
+        self.assertIn("expliquer", reponse)
+
+    def test_merci(self):
+        self.discussion.traiter("je m'appelle Antonin")
+        reponse = self.discussion.traiter("merci")
+        self.assertIn("Antonin", reponse)
+
+    def test_memoire_conversation_persiste(self):
+        self.discussion.traiter("bonjour")
+        autres = self.discussion.memoire.derniers(2)
+        self.assertEqual(autres[0]["role"], "utilisateur")
+        self.assertEqual(autres[-1]["role"], "voline")
+
+    def test_definition_genre_connu_utilise_le_bon_article(self):
+        reponse = self.discussion.traiter("c'est quoi une table ?")
+        # inconnue : elle propose d'apprendre
+        self.assertIn("table", reponse)
+        self.discussion.traiter("la table est un meuble avec des pieds")
+        reponse = self.discussion.traiter("c'est quoi une table ?")
+        self.assertTrue(reponse.startswith("Une table"))
+
+
+if __name__ == "__main__":
+    unittest.main()

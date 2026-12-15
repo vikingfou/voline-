@@ -1,0 +1,144 @@
+"""L'orchestrateur : les moteurs de VOLINE qui se parlent entre eux.
+
+C'est ici que tout se rejoint : la compréhension analyse, la mémoire
+se souvient, l'apprentissage enregistre, la recherche découvre, et la
+génération répond. Chaque moteur reste simple et remplaçable.
+"""
+
+import os
+
+from voline.apprentissage.integrateur import Integrateur
+from voline.comprehension import intentions
+from voline.connaissances.base import BaseConnaissances
+from voline.generation import phraseur
+from voline.linguistique.analyse import normaliser
+from voline.linguistique.vocabulaire import Vocabulaire
+from voline.memoire.conversation import MemoireConversation
+from voline.recherche import internet
+
+
+class Discussion:
+    def __init__(self, dossier_bases: str = "bases",
+                 dossier_donnees: str = "data",
+                 fonction_recherche=None):
+        os.makedirs(dossier_bases, exist_ok=True)
+        os.makedirs(dossier_donnees, exist_ok=True)
+        self.vocabulaire = Vocabulaire(os.path.join(dossier_bases, "vocabulaire.sqlite"))
+        self.connaissances = BaseConnaissances(os.path.join(dossier_bases, "connaissances.sqlite"))
+        self.memoire = MemoireConversation(os.path.join(dossier_donnees, "conversation.json"))
+        self.apprentissage = Integrateur(self.connaissances, self.vocabulaire)
+        self.fonction_recherche = fonction_recherche or internet.chercher
+        self.mot_en_attente = ""
+
+    # ---- boucle principale --------------------------------------------------
+
+    def traiter(self, texte: str) -> str:
+        texte = texte.strip()
+        if not texte:
+            return "Je t'écoute."
+
+        analyse = intentions.intention(texte)
+        self.memoire.ajouter("utilisateur", texte)
+
+        reponses = {
+            "vide": "Je t'écoute.",
+            "salutation": self._repondre_salutation,
+            "etat": self._repondre_etat,
+            "identite": lambda a: phraseur.reponse_identite(),
+            "prenom": self._repondre_prenom,
+            "question_definition": self._repondre_question,
+            "affirmation": self._repondre_affirmation,
+            "validation": self._repondre_validation,
+            "contradiction": self._repondre_contradiction,
+            "recherche": self._repondre_recherche,
+            "merci": self._repondre_merci,
+            "inconnu": self._repondre_inconnu,
+        }
+        reponse = reponses.get(analyse["type"], self._repondre_inconnu)(analyse)
+
+        self.memoire.ajouter("voline", reponse)
+        return reponse
+
+    # ---- par intention ------------------------------------------------------
+
+    def _repondre_salutation(self, analyse) -> str:
+        return phraseur.reponse_salutation(self.memoire.profil("prenom"))
+
+    def _repondre_etat(self, analyse) -> str:
+        return phraseur.reponse_etat(self.memoire.profil("prenom"))
+
+    def _repondre_prenom(self, analyse) -> str:
+        prenom = analyse["valeur"].split()[0].capitalize()
+        self.memoire.retenir("prenom", prenom)
+        return phraseur.reponse_prenom(prenom)
+
+    def _repondre_question(self, analyse) -> str:
+        sujet = analyse["sujet"].lower()
+        if not sujet:
+            return "Tu veux savoir quoi, exactement ? Donne-moi un mot."
+        self.mot_en_attente = sujet
+        connue = self.connaissances.definition_de(sujet)
+        if connue:
+            infos = self.vocabulaire.infos(sujet) or {}
+            mots_def = connue["definition"].split()
+            premier = mots_def[0].lower().strip(",.") if mots_def else ""
+            infos_premier = self.vocabulaire.infos(premier) or {}
+            genre_premier = (infos_premier.get("genre", "")
+                             if infos_premier.get("categorie") == "nom" else "")
+            return phraseur.reponse_definition(
+                sujet, connue["definition"], connue["etat"],
+                genre=infos.get("genre", "inconnu"),
+                categorie=infos.get("categorie", "nom"),
+                genre_premier_mot=genre_premier)
+        return phraseur.reponse_inconnue(sujet)
+
+    def _repondre_affirmation(self, analyse) -> str:
+        sujet = analyse["sujet"].lower()
+        definition = analyse["definition"]
+        self.apprentissage.apprendre_definition(sujet, definition)
+        self.mot_en_attente = sujet
+        return phraseur.reponse_apprentissage(sujet, definition)
+
+    def _repondre_validation(self, analyse) -> str:
+        if self.mot_en_attente and self.apprentissage.valider(self.mot_en_attente):
+            mot = self.mot_en_attente
+            self.mot_en_attente = ""
+            return phraseur.reponse_validation(mot)
+        return ("Valider quoi, exactement ? Apprends-moi d'abord quelque "
+                "chose (« X est ... »), puis dis-moi « c'est vrai ».")
+
+    def _repondre_contradiction(self, analyse) -> str:
+        if self.mot_en_attente and self.apprentissage.contredire(self.mot_en_attente):
+            mot = self.mot_en_attente
+            self.mot_en_attente = ""
+            return phraseur.reponse_contradiction(mot)
+        return ("Contredire quoi ? Dis-moi quel mot est faux en me "
+                "réapprenant la bonne version (« X est ... »).")
+
+    def _repondre_recherche(self, analyse) -> str:
+        sujet = analyse["sujet"]
+        if not sujet:
+            return "Chercher quoi, exactement ?"
+        self.mot_en_attente = sujet.lower()
+        resume = self.fonction_recherche(sujet)
+        if resume:
+            self.apprentissage.apprendre_definition(sujet, resume, origine="internet")
+            return phraseur.reponse_recherche_trouvee(sujet, resume)
+        return phraseur.reponse_recherche_echouee(sujet)
+
+    def _repondre_merci(self, analyse) -> str:
+        return phraseur.reponse_merci(self.memoire.profil("prenom"))
+
+    def _repondre_inconnu(self, analyse) -> str:
+        phrase = analyse.get("phrase", "")
+        mots = [m.strip("'") for m in phrase.split()]
+        inconnus = [m for m in mots if m and not self.vocabulaire.connaitre(m)]
+        if inconnus:
+            mot_cible = max(inconnus, key=len)
+            self.mot_en_attente = mot_cible
+            return (f"Hm, je ne suis pas sûre de comprendre. Tu parles de "
+                    f"« {mot_cible} » ? Tu peux me l'expliquer : "
+                    f"« {mot_cible} est ... »")
+        return ("Je n'ai pas bien compris cette phrase. Reformule, ou "
+                "enseigne-moi quelque chose avec « X est ... ». "
+                "Tu peux aussi taper /aide.")

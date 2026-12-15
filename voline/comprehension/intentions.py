@@ -1,0 +1,112 @@
+"""Moteur de compréhension : identifier ce que l'utilisateur veut.
+
+Chaque intention reçoit les informations nécessaires pour agir :
+question de définition (avec son sujet), affirmation à apprendre,
+validation, salutation, etc. Ce que VOLINE ne comprend pas est
+explicitement signalé, pour qu'elle puisse demander des précisions.
+"""
+
+import re
+
+from voline.linguistique.analyse import normaliser, retirer_determinants
+
+DETERMINEURS = {
+    "le", "la", "les", "l", "un", "une", "des", "du", "de",
+    "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+    "ce", "cet", "cette", "ces", "au", "aux",
+}
+
+MOTIFS_SALUTATION = re.compile(
+    r"^(salut|bonjour|bonsoir|hey|coucou|hello|yo)\b")
+MOTIFS_ETAT = re.compile(
+    r"comment (ça|ca|ca va|tu vas|vas-tu|tu te sens)|^(ça|ca) va\b")
+MOTIFS_IDENTITE = re.compile(
+    r"^(comment tu t'?appelles|tu t'?appelles comment|qui es-tu|tu es qui|tu t'?appelles)\b")
+MOTIFS_MERCI = re.compile(r"^(merci|merci beaucoup|nickel|super)\b")
+MOTIFS_PRENOM = re.compile(r"^je m'?appelle (\S.*)$")
+MOTIFS_RECHERCHE = re.compile(r"^(cherche|recherche|trouve) (.+)$")
+MOTIFS_QUESTION = re.compile(
+    r"^c'?est quoi (.+)"
+    r"|^qu'?est-?ce que (.+)"
+    r"|^que signifie (.+)"
+    r"|^que veut dire (.+)"
+    r"|^qui est (.+)"
+    r"|^qu'?est-?ce qu'?une (.+)"
+    r"|^qu'?est-?ce qu'?un (.+)")
+MOTIFS_VALIDATION = re.compile(
+    r"^(c'?est vrai|c'?est exact|c'?est correct|c'?est bon|oui|exact|d'accord|d'acc|valide)\b")
+MOTIFS_CONTRADICTION = re.compile(
+    r"^(c'?est faux|c'?est pas vrai|c'?est incorrect|c'?est n'importe quoi|non c'?est faux|faux)\b")
+MOTIFS_AFFIRMATION = re.compile(
+    r"^(.+?)\s+(?:est|c'est|sont)\s+(.+)$")
+
+
+def intention(phrase: str) -> dict:
+    """Détermine l'intention d'une phrase et extrait ses informations.
+
+    Renvoie un dict {"type": ..., ...} ; les sujets sont débarrassés
+    de leurs déterminants pour ne garder que le sens.
+    """
+    p = normaliser(phrase)
+
+    if not p:
+        return {"type": "vide"}
+
+    if MOTIFS_SALUTATION.match(p):
+        return {"type": "salutation"}
+
+    if MOTIFS_ETAT.search(p):
+        return {"type": "etat"}
+
+    if MOTIFS_IDENTITE.match(p):
+        return {"type": "identite"}
+
+    if MOTIFS_PRENOM.match(p):
+        return {"type": "prenom", "valeur": MOTIFS_PRENOM.match(p).group(1).strip()}
+
+    if MOTIFS_VALIDATION.match(p):
+        return {"type": "validation"}
+
+    if MOTIFS_CONTRADICTION.match(p):
+        return {"type": "contradiction"}
+
+    if MOTIFS_RECHERCHE.match(p):
+        sujet = MOTIFS_RECHERCHE.match(p).group(2).strip()
+        return {"type": "recherche", "sujet": nettoyer_sujet(sujet)}
+
+    m = MOTIFS_QUESTION.match(p)
+    if m:
+        sujet = prochain_groupe(m)
+        return {"type": "question_definition", "sujet": nettoyer_sujet(sujet)}
+
+    m = MOTIFS_AFFIRMATION.match(p)
+    if m and not commence_par_interrogatif(m.group(1)):
+        sujet = nettoyer_sujet(m.group(1))
+        contenu = nettoyer_sujet(m.group(2))
+        if sujet and contenu:
+            return {"type": "affirmation", "sujet": sujet, "definition": contenu}
+
+    if MOTIFS_MERCI.match(p):
+        return {"type": "merci"}
+
+    return {"type": "inconnu", "phrase": p}
+
+
+def prochain_groupe(m: re.Match) -> str:
+    for groupe in m.groups():
+        if groupe:
+            return groupe.strip()
+    return ""
+
+
+def commence_par_interrogatif(sujet: str) -> bool:
+    premiers = sujet.split()[:2] if sujet else []
+    return any(mot in ("quoi", "que", "qui", "comment", "pourquoi",
+                       "signifie", "dire") for mot in premiers)
+
+
+def nettoyer_sujet(sujet: str) -> str:
+    mots = normaliser(sujet).split()
+    while mots and mots[0].strip("'") in DETERMINEURS:
+        mots.pop(0)
+    return " ".join(mots).strip()
