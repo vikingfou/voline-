@@ -157,10 +157,12 @@ Voline peut lire un dictionnaire complet construit à partir du
 dans `data/lexique.sqlite`, en local, sans Internet :
 
 ```bash
-python telecharger_lexique.py      # télécharge le lexique prêt à l'emploi
-# ou, pour le construire toi-même (long, ~2 Go) :
 python construire_lexique.py
 ```
+
+Une seule commande : elle télécharge la base du Wiktionnaire
+(~900 Mo), fabrique `data/lexique.sqlite` avec plus de 2 millions de
+mots, et c'est fini. Compte environ une heure, tu peux laisser tourner.
 
 Quand le lexique est présent, « c'est quoi ... ? » fonctionne pour des
 centaines de milliers de mots. Ce que Voline y lit est enregistré dans

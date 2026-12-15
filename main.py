@@ -65,6 +65,9 @@ def boucle():
     print("VOLINE s'éveille...")
     discussion = Discussion()
     print(f"Vocabulaire de départ : {discussion.vocabulaire.nombre_mots()} mots.")
+    if discussion.lexique.disponible():
+        print(f"Grand lexique : {discussion.lexique.nombre_mots():,} mots "
+              "chargés.".replace(",", " "))
     if discussion.mode_recherche == "ia":
         print("Recherche : Gemini (clé trouvée dans cle_api.txt).")
     else:
