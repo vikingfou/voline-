@@ -234,6 +234,32 @@ class TesterLeconsParApi(unittest.TestCase):
         self.assertEqual(entree["definition"], "lettre 3")
         self.assertIn("Mots appris : 1 (c)", bulletin)
 
+    def tester_ecole_sans_fin_avec_api(self):
+        """Programme ecrit fini + API disponible = l'ecole continue."""
+        ecole = self.creer_ecole_api(
+            '[{"mot": "theta", "definition": "perte de '
+            'valeur avec le temps"}]')
+        ecole.progres["bourse"] = {"lecon": 99, "mot": 0}
+        ecole._ecrire_progres()
+        self.assertFalse(ecole.programme_termine("bourse"))
+        bulletin = ecole.faire_lecon("bourse", afficher=lambda t: None)
+        self.assertIsNotNone(bulletin)
+        entree = ecole.discussion.connaissances.definition_de("theta")
+        self.assertEqual(entree["etat"], "fiable")
+        self.assertEqual(ecole.numero_prochaine_lecon("bourse"), 100)
+
+    def tester_chaine_s_arrete_si_api_en_panne_fin_de_programme(self):
+        """Programme fini + API qui repond n'importe quoi = la chaine
+        s'arrete proprement au lieu de tourner en boucle."""
+        ecole = self.creer_ecole_api("reponse sans aucun json")
+        ecole.progres["bourse"] = {"lecon": 99, "mot": 0}
+        ecole._ecrire_progres()
+        sorties = []
+        fini = ecole.faire_toutes_les_lecons("bourse",
+                                             afficher=sorties.append)
+        self.assertFalse(fini)
+        self.assertTrue(any("Programme termin" in s for s in sorties))
+
 
 if __name__ == "__main__":
     unittest.main()

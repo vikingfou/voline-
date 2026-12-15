@@ -97,7 +97,12 @@ class Scolarite:
         self._ecrire_progres()
 
     def programme_termine(self, matiere: str) -> bool:
-        return self.numero_prochaine_lecon(matiere) >= len(LECONS[matiere])
+        """Fini seulement si le programme écrit est épuisé ET que la
+        maîtresse n'a pas d'API : avec une API, l'école n'a pas de fin,
+        elle crée de nouvelles leçons au fur et à mesure."""
+        if self.numero_prochaine_lecon(matiere) < len(LECONS[matiere]):
+            return False
+        return not self.api_disponible()
 
     # ---- la voix de la maîtresse ---------------------------------------------
 
@@ -165,6 +170,10 @@ class Scolarite:
                 bulletin = self.faire_lecon(matiere, afficher)
                 if bulletin:
                     afficher(bulletin)
+                if bulletin is None:
+                    # plus rien à enseigner (API en panne en fin de
+                    # programme écrite) : on arrête la chaîne proprement
+                    return False
                 if self.stop_demande:
                     return False
         except KeyboardInterrupt:
