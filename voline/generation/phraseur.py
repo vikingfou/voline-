@@ -67,6 +67,32 @@ def reponse_etat(prenom: str = "") -> str:
     ))
 
 
+def reponse_etat_utilisateur(prenom: str = "") -> str:
+    """L'utilisateur a donné de SES nouvelles (« ça va de mon côté ») :
+    Voline réagit à son état au lieu de parler d'elle."""
+    qui = f", {prenom}" if prenom else ""
+    return _choisir((
+        (f"Contente que ça aille de ton côté{qui} ! De mon côté, "
+         "tout tourne rond aussi. On fait quoi maintenant ?"),
+        (f"Ah, contente de l'entendre{qui} ! Moi je vais très bien "
+         "aussi : prête à discuter ou à apprendre."),
+        (f"C'est super{qui} ! Contente de te savoir en forme. "
+         "De mon côté, tout va bien également."),
+    ))
+
+
+def reponse_inquietude(prenom: str = "") -> str:
+    """L'utilisateur ne va pas bien : Voline s'inquiète et l'écoute."""
+    qui = f", {prenom}" if prenom else ""
+    return _choisir((
+        f"Oh non{qui}... Qu'est-ce qui ne va pas ? Raconte-moi, je t'écoute.",
+        (f"Mince{qui}... Dis-moi tout, je t'écoute. Parfois ça aide "
+         "de raconter."),
+        (f"Courage{qui} ! Si tu as envie d'en parler, je t'écoute, "
+         "peu importe le sujet."),
+    ))
+
+
 def reponse_identite() -> str:
     return _choisir((
         ("Je m'appelle Voline ! C'est moi, l'intelligence artificielle "

@@ -56,6 +56,7 @@ class Discussion:
             "vide": "Je t'écoute.",
             "salutation": self._repondre_salutation,
             "etat": self._repondre_etat,
+            "etat_utilisateur": self._repondre_etat_utilisateur,
             "identite": lambda a: phraseur.reponse_identite(),
             "prenom": self._repondre_prenom,
             "question_definition": self._repondre_question,
@@ -78,6 +79,14 @@ class Discussion:
 
     def _repondre_etat(self, analyse) -> str:
         return phraseur.reponse_etat(self.memoire.profil("prenom"))
+
+    def _repondre_etat_utilisateur(self, analyse) -> str:
+        """L'utilisateur a donné de ses nouvelles : Voline réagit à
+        LUI (et ne parle pas d'elle comme si c'était lui qui demandait)."""
+        prenom = self.memoire.profil("prenom")
+        if analyse.get("signe") == "mal":
+            return phraseur.reponse_inquietude(prenom)
+        return phraseur.reponse_etat_utilisateur(prenom)
 
     def _repondre_prenom(self, analyse) -> str:
         prenom = analyse["valeur"].split()[0].capitalize()

@@ -8,7 +8,8 @@ explicitement signalé, pour qu'elle puisse demander des précisions.
 
 import re
 
-from voline.linguistique.analyse import normaliser, retirer_determinants
+from voline.linguistique.analyse import (normaliser, retirer_accents,
+                                         retirer_determinants)
 
 DETERMINEURS = {
     "le", "la", "les", "l", "un", "une", "des", "du", "de",
@@ -21,6 +22,20 @@ MOTIFS_SALUTATION = re.compile(
 MOTIFS_ETAT = re.compile(
     r"comment (ça|ca|sa|ca va|tu vas|vas-tu|tu te sens)"
     r"|^(ça|ca|sa) va\b")
+
+# L'utilisateur parle de LUI-MÊME (« ça va de mon côté », « je vais
+# bien ») : motifs comparés sans accents, pour les phrases écrites à
+# la va-vite. Les accents français sont absents de ces motifs.
+MOTIFS_ETAT_UTILISATEUR = re.compile(
+    r"^moi (ca|sa) va"
+    r"|^(ca|sa) va (de )?moi"
+    r"|de mon cote"
+    r"|^(ca|sa) va et toi"
+    r"|^je vais ?$"
+    r"|^je vais (bien|tres bien|pas mal|mal|pas bien|mieux|super)"
+    r"|^tout va bien( de mon cote)?$")
+
+MOTIFS_ETAT_MAUVAIS = re.compile(r"\b(pas|mal|bof|fatigue|nul)\b")
 MOTIFS_IDENTITE = re.compile(
     r"^(comment tu t'?appelles|tu t'?appelles comment|qui es-tu|tu es qui|tu t'?appelles)\b")
 MOTIFS_MERCI = re.compile(r"^(merci|merci beaucoup|nickel|super)\b")
@@ -55,6 +70,14 @@ def intention(phrase: str) -> dict:
 
     if MOTIFS_SALUTATION.match(p):
         return {"type": "salutation"}
+
+    # « ça va de mon coter » : l'utilisateur donne de SES nouvelles.
+    pm = retirer_accents(p)
+    if MOTIFS_ETAT_UTILISATEUR.search(pm):
+        mauvais = ("pas mal" not in pm
+                   and bool(MOTIFS_ETAT_MAUVAIS.search(pm)))
+        return {"type": "etat_utilisateur",
+                "signe": "mal" if mauvais else "bien"}
 
     if MOTIFS_ETAT.search(p):
         return {"type": "etat"}

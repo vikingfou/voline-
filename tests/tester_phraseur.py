@@ -47,6 +47,20 @@ class TesterBanqueDeFormulations(unittest.TestCase):
             self.assertIn("Antonin", reponse)
             self.assertIn("toi", reponse.lower())
 
+    def test_etat_utilisateur_reagit_a_lui(self):
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_etat_utilisateur("Antonin")
+            self.assertIn("Antonin", reponse)
+            self.assertIn("contente", reponse.lower())
+
+    def test_inquietude_ecoute(self):
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_inquietude("Antonin")
+            self.assertIn("Antonin", reponse)
+            self.assertIn("t'écoute", reponse)
+
     def test_identite_dit_voline(self):
         for graine in range(NOMBRES_TIRS):
             phraseur.fixer_aleatoire(graine)

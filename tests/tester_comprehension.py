@@ -32,7 +32,28 @@ class TestIntentions(unittest.TestCase):
         self.assertEqual(intention("ca va")["type"], "etat")
         self.assertEqual(intention("sa va")["type"], "etat")
         self.assertEqual(intention("comment ca va")["type"], "etat")
-        self.assertEqual(intention("ca va et toi")["type"], "etat")
+
+    def test_etat_utilisateur_parle_de_lui(self):
+        for phrase in ("ca va de mon coter", "ça va de mon côté",
+                       "moi ca va", "ca va et toi", "je vais bien",
+                       "tout va bien"):
+            self.assertEqual(intention(phrase)["type"], "etat_utilisateur",
+                             phrase)
+
+    def test_etat_utilisateur_bien_ou_mal(self):
+        self.assertEqual(
+            intention("ca va de mon coter")["signe"], "bien")
+        self.assertEqual(
+            intention("je vais pas mal")["signe"], "bien")
+        self.assertEqual(
+            intention("ca va pas de mon cote")["signe"], "mal")
+        self.assertEqual(
+            intention("je vais mal")["signe"], "mal")
+
+    def test_etat_restre_aux_questions_sur_elle(self):
+        # sans indice « moi / mon côté », c'est elle qu'on interroge
+        self.assertEqual(intention("ca va")["type"], "etat")
+        self.assertEqual(intention("comment ca va")["type"], "etat")
 
     def test_prenom(self):
         resultat = intention("je m'appelle Antonin")
