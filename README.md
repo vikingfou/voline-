@@ -149,3 +149,21 @@ Ce que Voline apprend reste chez toi.
 ```bash
 python -m unittest discover -s tests
 ```
+
+## Le grand lexique : des centaines de milliers de mots
+
+Voline peut lire un dictionnaire complet construit à partir du
+**Wiktionnaire** (les mots français avec leurs définitions). Il vit
+dans `data/lexique.sqlite`, en local, sans Internet :
+
+```bash
+python telecharger_lexique.py      # télécharge le lexique prêt à l'emploi
+# ou, pour le construire toi-même (long, ~2 Go) :
+python construire_lexique.py
+```
+
+Quand le lexique est présent, « c'est quoi ... ? » fonctionne pour des
+centaines de milliers de mots. Ce que Voline y lit est enregistré dans
+ses connaissances comme « à vérifier », origine « wiktionnaire » — comme
+pour toute source externe. Sans le fichier, Voline vit exactement
+comme avant.

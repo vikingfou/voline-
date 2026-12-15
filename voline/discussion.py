@@ -12,6 +12,7 @@ from voline.comprehension import intentions
 from voline.connaissances.base import BaseConnaissances
 from voline.generation import phraseur
 from voline.linguistique.analyse import normaliser
+from voline.linguistique.lexique import Lexique
 from voline.linguistique.vocabulaire import Vocabulaire
 from voline.memoire.conversation import MemoireConversation
 from voline.recherche import ia as recherche_ia
@@ -28,6 +29,8 @@ class Discussion:
         self.connaissances = BaseConnaissances(os.path.join(dossier_bases, "connaissances.sqlite"))
         self.memoire = MemoireConversation(os.path.join(dossier_donnees, "conversation.json"))
         self.apprentissage = Integrateur(self.connaissances, self.vocabulaire)
+        # Le grand dictionnaire (data/lexique.sqlite), s'il est présent.
+        self.lexique = Lexique(os.path.join(dossier_donnees, "lexique.sqlite"))
         if fonction_recherche is not None:
             self.fonction_recherche = fonction_recherche
             self.mode_recherche = mode_recherche
@@ -96,7 +99,22 @@ class Discussion:
                 genre=infos.get("genre", "inconnu"),
                 categorie=infos.get("categorie", "nom"),
                 genre_premier_mot=genre_premier)
-        return phraseur.reponse_inconnue(sujet)
+        return self._chercher_dans_lexique(sujet)
+
+    def _chercher_dans_lexique(self, sujet: str) -> str:
+        """Dernier recours avant « je ne connais pas » : le grand
+        dictionnaire. Ce qui y est lu s'enregistre comme à vérifier."""
+        entree = self.lexique.definition_de(sujet)
+        if not entree:
+            return phraseur.reponse_inconnue(sujet)
+        self.apprentissage.apprendre_definition(
+            sujet, entree["definition"], origine="wiktionnaire")
+        self.mot_en_attente = sujet
+        categorie = f" ({entree['categorie']})" if entree["categorie"] else ""
+        return (f"J'ai cherché dans mon grand dictionnaire : « {sujet} »"
+                f"{categorie}, c'est {entree['definition']}. "
+                "Je l'enregistre comme « à vérifier » : on validera "
+                "ensemble si tu veux.")
 
     def _repondre_affirmation(self, analyse) -> str:
         sujet = analyse["sujet"].lower()
@@ -126,6 +144,15 @@ class Discussion:
         if not sujet:
             return "Chercher quoi, exactement ?"
         self.mot_en_attente = sujet.lower()
+        # Le grand dictionnaire local d'abord : pas besoin d'Internet
+        # pour un simple mot.
+        entree = self.lexique.definition_de(sujet)
+        if entree:
+            self.apprentissage.apprendre_definition(
+                sujet, entree["definition"], origine="wiktionnaire")
+            return (f"J'avais ça dans mon grand dictionnaire : « {sujet} », "
+                    f"c'est {entree['definition']}. Enregistré comme "
+                    "« à vérifier ».")
         resume = self.fonction_recherche(sujet)
         if resume:
             self.apprentissage.apprendre_definition(

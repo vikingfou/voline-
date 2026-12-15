@@ -24,7 +24,7 @@ class Integrateur:
         self.vocabulaire.apprendre_nom(mot)
         if origine == "ecole":
             etat = ETAT_FIABLE      # du cours, pas de l'ouïe-dire
-        elif origine in ("internet", "ia"):
+        elif origine in ("internet", "ia", "wiktionnaire"):
             etat = ETAT_A_VERIFIER
         else:
             etat = ETAT_ENTENDU
