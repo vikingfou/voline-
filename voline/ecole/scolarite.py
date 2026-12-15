@@ -13,10 +13,11 @@ la séance : la position exacte (leçon + mot) est sauvegardée et la
 prochaine séance reprendra là où elle s'était arrêtée.
 
 La voix de la maîtresse : si une API est configurée (api.json —
-Gemini, OpenAI, Mistral, Ollama local...), elle formule les phrases
-en direct. Sinon, la maîtresse parle avec les phrases écrites du
-programme. Dans tous les cas, CE QUE VOLINE RETIENT vient des fiches
-de leçons, jamais de l'improvisation d'une IA.
+Gemini, OpenAI, Mistral, Ollama local...), c'est elle la vraie
+maîtresse : elle CRÉE chaque leçon (les mots et les définitions) sur
+le thème du programme, et Voline enregistre tout en continu. Si
+l'API est en panne ou absente, la maîtresse enseigne les fiches
+écrites du programme (fiches dans lecons.py), mot après mot.
 """
 
 import json
@@ -82,8 +83,17 @@ class Scolarite:
             return etat.get("mot", 0)
         return 0
 
-    def _enregistrer_position(self, matiere: str, lecon: int, mot: int):
-        self.progres[matiere] = {"lecon": lecon, "mot": mot}
+    def _enregistrer_position(self, matiere: str, lecon: int, mot: int,
+                              fiche=None):
+        etat = {"lecon": lecon, "mot": mot}
+        if fiche:
+            # leçon créée par l'API : on garde la fiche pour reprendre
+            # exactement au même mot si la séance est interrompue
+            etat["fiche"] = {
+                "titre": fiche.get("titre", ""),
+                "mots": [[mot, definition]
+                         for mot, definition in fiche["mots"]]}
+        self.progres[matiere] = etat
         self._ecrire_progres()
 
     def programme_termine(self, matiere: str) -> bool:
@@ -97,6 +107,52 @@ class Scolarite:
         return texte or ""
 
     # ---- la séance -------------------------------------------------------------
+
+    def api_disponible(self) -> bool:
+        """Vrai si la maîtresse a une vraie API pour créer ses leçons."""
+        if api_ia.config_active() is None:
+            return False
+        fonction = getattr(self.fonction_maitresse, "__func__", None)
+        return fonction is Scolarite._maaitresse_par_api
+
+    def _fiche_api(self, matiere: str, theme: str):
+        """Demande à l'IA de créer la leçon : 6 mots du thème avec une
+        définition courte chacun. Renvoie une fiche {"titre", "mots"}
+        ou None si l'API est en panne ou répond n'importe quoi."""
+        consigne = (
+            f"Tu prépares une leçon de {matiere} pour Voline, une IA qui "
+            f"apprend. Thème du cours : « {theme} ». Choisis 6 mots "
+            "importants de ce thème et donne pour chacun une définition "
+            "très courte et simple, comme dans un dictionnaire pour "
+            "enfant. Réponds UNIQUEMENT avec un tableau JSON, sans autre "
+            'texte : [{"mot": "...", "definition": "..."}]')
+        reponse = self.fonction_maitresse(consigne)
+        return self._lire_fiche_json(reponse) if reponse else None
+
+    @staticmethod
+    def _lire_fiche_json(texte: str):
+        """Extrait le tableau JSON des mots de la réponse de l'IA."""
+        debut = texte.find("[")
+        fin = texte.rfind("]")
+        if debut == -1 or fin <= debut:
+            return None
+        try:
+            donnees = json.loads(texte[debut:fin + 1])
+        except ValueError:
+            return None
+        if not isinstance(donnees, list):
+            return None
+        mots = []
+        for entree in donnees:
+            if not isinstance(entree, dict):
+                continue
+            mot = str(entree.get("mot", "")).strip()
+            definition = str(entree.get("definition", "")).strip()
+            if mot and definition:
+                mots.append((mot, definition))
+        if not mots:
+            return None
+        return {"titre": "", "mots": mots}
 
     def faire_toutes_les_lecons(self, matiere: str, afficher=print):
         """Enchaîne toutes les leçons restantes de la matière, sans pause
@@ -121,33 +177,83 @@ class Scolarite:
         """Déroule la prochaine leçon de la matière, d'un trait, mot après
         mot, sans attendre aucune touche. Renvoie le bulletin.
 
-        `afficher` est injectable pour les tests ; Ctrl+C interrompt la
-        classe en sauvegardant la position exacte.
+        Avec une API configurée (api.json), c'est l'IA qui CRÉE la
+        leçon : les mots et les définitions viennent d'elle, et Voline
+        les enregistre tous. Les fiches écrites du programme servent de
+        secours si l'API est en panne. `afficher` est injectable pour
+        les tests ; Ctrl+C interrompt la classe en sauvegardant la
+        position exacte.
         """
         lecons = LECONS.get(matiere)
         if not lecons:
             afficher(f"Je n'enseigne pas encore la matière « {matiere} ».")
             return None
         numero = self.numero_prochaine_lecon(matiere)
-        if numero >= len(lecons):
+        debut = self.mot_de_depart(matiere)
+        etat = self.progres.get(matiere)
+        fiche_sauvee = etat.get("fiche") if isinstance(etat, dict) else None
+        appris = []
+        self.stop_demande = False
+
+        if fiche_sauvee and debut > 0:
+            # reprise exacte d'une leçon créée par l'API, au bon mot
+            lecon = {"titre": fiche_sauvee.get("titre", ""),
+                     "mots": [(mot, definition)
+                              for mot, definition in fiche_sauvee["mots"]]}
+            question = "Peux-tu me redire un des mots appris aujourd'hui ?"
+            par_api = True
+        elif numero < len(lecons):
+            scripte = lecons[numero]
+            fiche_api = (self._fiche_api(matiere, scripte["titre"])
+                         if debut == 0 and self.api_disponible() else None)
+            if fiche_api:
+                lecon = fiche_api
+                par_api = True
+            else:
+                lecon = {"titre": scripte["titre"],
+                         "mots": scripte["mots"],
+                         "regle": scripte["regle"]}
+                par_api = False
+            question = scripte["question"]
+        elif self.api_disponible():
+            # programme écrit terminé : l'IA invente la suite, en continu
+            fiche_api = self._fiche_api(
+                matiere, f"de nouveaux mots importants de {matiere} "
+                         f"(leçon numéro {numero + 1})")
+            if not fiche_api:
+                afficher("Programme terminé pour cette matière ! "
+                         "Voline connaît toutes les leçons.")
+                return None
+            lecon = fiche_api
+            question = "Peux-tu me redire un des mots appris aujourd'hui ?"
+            par_api = True
+        else:
             afficher("Programme terminé pour cette matière ! "
                      "Voline connaît toutes les leçons.")
             return None
-        lecon = lecons[numero]
-        debut = self.mot_de_depart(matiere)
-        appris = []
-        self.stop_demande = False
+
+        if not lecon.get("titre"):
+            lecon["titre"] = f"Leçon de {matiere}"
 
         afficher(f"\n── Leçon {numero + 1} : {lecon['titre']} ──")
         if debut > 0:
             afficher(f"(on reprend au mot {debut + 1} de cette leçon)")
+        regle = lecon.get("regle", "")
         self._dire(afficher,
                    f"Bonjour Voline ! Aujourd'hui : {lecon['titre'].lower()}. "
-                   + lecon["regle"])
+                   + regle)
 
         try:
             for mot, definition in lecon["mots"][debut:]:
-                self._dire(afficher, self._lecon_du_mot(mot, definition))
+                if par_api:
+                    # la définition vient déjà de l'IA : on l'énonce
+                    # directement, sans nouvel appel API
+                    lecon_mot = (f"Écoute bien, Voline. « {mot} », c'est "
+                                 f"{definition}. Répète-moi : qu'est-ce que "
+                                 f"« {mot} » ?")
+                else:
+                    lecon_mot = self._lecon_du_mot(mot, definition)
+                self._dire(afficher, lecon_mot)
                 self.discussion.apprentissage.apprendre_definition(
                     mot, definition, origine="ecole")
                 appris.append((mot, definition))
@@ -160,11 +266,13 @@ class Scolarite:
             self.stop_demande = True
 
         self._dire(afficher,
-                   f"Question de révision, Voline : {lecon['question']} "
+                   f"Question de révision, Voline : {question} "
                    "Tu peux y répondre quand tu seras prête.")
         if self.stop_demande:
-            # Ctrl+C au milieu : on reprendra à ce mot exact
-            self._enregistrer_position(matiere, numero, debut + len(appris))
+            # Ctrl+C au milieu : on reprendra à ce mot exact,
+            # avec la fiche de l'IA si c'en était une
+            self._enregistrer_position(matiere, numero, debut + len(appris),
+                                       fiche=lecon if par_api else None)
         else:
             self._enregistrer_position(matiere, numero + 1, 0)
         return self._bulletin(matiere, lecon, appris)

@@ -158,6 +158,83 @@ class TesterEcole(unittest.TestCase):
         self.assertTrue(any("Formulation live." in s for s in sorties))
 
 
+class TesterLeconsParApi(unittest.TestCase):
+    """Quand une API est configuree, c'est l'IA qui cree les lecons."""
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.dossier = self._dossier.name
+
+    def tearDown(self):
+        self._dossier.cleanup()
+
+    def creer_ecole_api(self, reponse_api):
+        from voline.discussion import Discussion
+        discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier, "bases"),
+            dossier_donnees=os.path.join(self.dossier, "data"),
+            fonction_recherche=lambda mot: None)
+        ecole = Scolarite(discussion,
+                          dossier_donnees=os.path.join(self.dossier, "data"))
+        ecole.pause = 0.0
+        patchs = [
+            patch.object(api_ia, "config_active",
+                         return_value={"type": "gemini", "cle": "X"}),
+            patch.object(api_ia, "demander", return_value=reponse_api),
+        ]
+        for p in patchs:
+            p.start()
+            self.addCleanup(p.stop)
+        return ecole
+
+    def tester_fiche_json_valide(self):
+        fiche = Scolarite._lire_fiche_json(
+            'Voici : [{"mot": "tige", "definition": "un jeune plant"}]'
+            " Merci !")
+        self.assertEqual(fiche["mots"], [("tige", "un jeune plant")])
+
+    def tester_fiche_json_invalide_renvoie_none(self):
+        self.assertIsNone(Scolarite._lire_fiche_json("pas de json ici"))
+        self.assertIsNone(Scolarite._lire_fiche_json('[{"mot": ""}]'))
+
+    def tester_lecon_creee_par_api_enregistree_fiable(self):
+        reponse = ('[{"mot": "tige", "definition": "un jeune plant"}, '
+                   '{"mot": "greffe", "definition": "un bout de plant '
+                   'fixe sur un autre"}]')
+        ecole = self.creer_ecole_api(reponse)
+        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None)
+        self.assertIsNotNone(bulletin)
+        entree = ecole.discussion.connaissances.definition_de("tige")
+        self.assertEqual(entree["definition"], "un jeune plant")
+        self.assertEqual(entree["etat"], "fiable")
+        self.assertEqual(entree["origine"], "ecole")
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)
+
+    def tester_api_en_panec_fiche_ecrite_de_secours(self):
+        ecole = self.creer_ecole_api("Je ne comprends pas la question")
+        ecole.faire_lecon("francais", afficher=lambda t: None)
+        entree = ecole.discussion.connaissances.definition_de("fiable")
+        self.assertEqual(entree["etat"], "fiable")
+
+    def tester_reprise_exacte_dune_fiche_api(self):
+        reponse = ('[{"mot": "a", "definition": "lettre 1"}, '
+                   '{"mot": "b", "definition": "lettre 2"}, '
+                   '{"mot": "c", "definition": "lettre 3"}]')
+        ecole = self.creer_ecole_api(reponse)
+        # Ctrl+C apres le 2e mot d'une lecon creee par l'IA
+        ecole.faire_lecon("francais",
+                          afficher=afficher_qui_arrete_apres(2))
+        self.assertEqual(ecole.mot_de_depart("francais"), 2)
+        # reprise : les mots viennent de la fiche sauvegardee,
+        # pas d'un nouvel appel API (la reponse n'en donnerait
+        # pas les memes)
+        bulletin = ecole.faire_lecon("francais", afficher=lambda t: None)
+        self.assertEqual(ecole.numero_prochaine_lecon("francais"), 1)
+        entree = ecole.discussion.connaissances.definition_de("c")
+        self.assertEqual(entree["definition"], "lettre 3")
+        self.assertIn("Mots appris : 1 (c)", bulletin)
+
+
 if __name__ == "__main__":
     unittest.main()
 
