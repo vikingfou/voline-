@@ -70,15 +70,8 @@ def principal() -> int:
                 if not fini:
                     break
             print("\nProgramme du jour accompli !")
-            try:
-                encore = input("Encore ? (oui / non) : ").strip().lower()
-            except (EOFError, KeyboardInterrupt):
-                print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
-                return 0
-            if encore in ("non", "n", "stop", "q", "/quit"):
-                print("École fermée. Voline n'oublie rien de ses leçons !")
-                return 0
-            continue
+            print("École fermée. Voline n'oublie rien de ses leçons !")
+            return 0
         if choix.isdigit() and 1 <= int(choix) <= len(matieres):
             matiere = matieres[int(choix) - 1]
         elif choix in matieres:
@@ -93,14 +86,8 @@ def principal() -> int:
         print("La maîtresse enchaîne toute seule — Ctrl+C pour arrêter "
               "et tout garder en mémoire.")
         ecole.faire_toutes_les_lecons(matiere)
-        try:
-            encore = input("\nEncore ? (oui / non) : ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
-            return 0
-        if encore in ("non", "n", "stop", "q", "/quit"):
-            print("École fermée. Voline n'oublie rien de ses leçons !")
-            return 0
+        print("École fermée. Voline n'oublie rien de ses leçons !")
+        return 0
 
 
 if __name__ == "__main__":
