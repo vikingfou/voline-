@@ -5,8 +5,18 @@ la normalisation met en minuscules sans toucher aux accents.
 """
 
 import re
+import unicodedata
 
 MOT_FRANCAIS = re.compile(r"[a-zàâäéèêëîïôöùûüçñ]+(?:['’][a-zàâäéèêëîïôöùûüçñ]+)?")
+
+
+def retirer_accents(texte: str) -> str:
+    """Enlève les accents : « félin » et « felin » deviennent pareils.
+
+    Ça sert à reconnaître les phrases écrites sans accents, très
+    courant en clavardage (« ca va », « c est quoi un felin »)."""
+    decomp = unicodedata.normalize("NFD", texte or "")
+    return "".join(c for c in decomp if not unicodedata.combining(c))
 
 
 def normaliser(phrase: str) -> str:

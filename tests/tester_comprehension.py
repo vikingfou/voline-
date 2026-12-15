@@ -7,6 +7,15 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from voline.comprehension.intentions import intention
+from voline.linguistique.analyse import retirer_accents
+
+
+class TesterSansAccents(unittest.TestCase):
+    def test_retire_les_accents(self):
+        self.assertEqual(retirer_accents("félin"), "felin")
+        self.assertEqual(retirer_accents("à côté"), "a cote")
+        self.assertEqual(retirer_accents("ça va"), "ca va")
+        self.assertEqual(retirer_accents(""), "")
 
 
 class TestIntentions(unittest.TestCase):
@@ -18,6 +27,12 @@ class TestIntentions(unittest.TestCase):
     def test_etat(self):
         self.assertEqual(intention("comment ça va ?")["type"], "etat")
         self.assertEqual(intention("ça va ?")["type"], "etat")
+
+    def test_etat_sans_accents_ni_orthographe(self):
+        self.assertEqual(intention("ca va")["type"], "etat")
+        self.assertEqual(intention("sa va")["type"], "etat")
+        self.assertEqual(intention("comment ca va")["type"], "etat")
+        self.assertEqual(intention("ca va et toi")["type"], "etat")
 
     def test_prenom(self):
         resultat = intention("je m'appelle Antonin")

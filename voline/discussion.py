@@ -11,7 +11,7 @@ from voline.apprentissage.integrateur import Integrateur
 from voline.comprehension import intentions
 from voline.connaissances.base import BaseConnaissances
 from voline.generation import enchainement, hasard, liaisons, phraseur
-from voline.linguistique.analyse import normaliser
+from voline.linguistique.analyse import normaliser, retirer_accents
 from voline.linguistique.lexique import Lexique
 from voline.linguistique.vocabulaire import Vocabulaire
 from voline.memoire.conversation import MemoireConversation
@@ -89,7 +89,7 @@ class Discussion:
         if not sujet:
             return "Tu veux savoir quoi, exactement ? Donne-moi un mot."
         self.mot_en_attente = sujet
-        connue = self.connaissances.definition_de(sujet)
+        connue = self._definition_connaissance(sujet)
         if connue:
             infos = self.vocabulaire.infos(sujet) or {}
             mots_def = connue["definition"].split()
@@ -138,6 +138,18 @@ class Discussion:
                 f"{categorie}, c'est {entree['definition']}. "
                 "Je l'enregistre comme « à vérifier » : on validera "
                 "ensemble si tu veux.")
+
+    def _definition_connaissance(self, mot: str):
+        """Retrouve une connaissance même écrite sans accents
+        (« felin » retrouve « félin »)."""
+        connue = self.connaissances.definition_de(mot)
+        if connue:
+            return connue
+        cible = retirer_accents(mot)
+        for entree in self.connaissances.tout():
+            if retirer_accents(entree["mot"]) == cible:
+                return entree
+        return None
 
     def _repondre_affirmation(self, analyse) -> str:
         sujet = analyse["sujet"].lower()
@@ -195,6 +207,12 @@ class Discussion:
         if inconnus:
             mot_cible = max(inconnus, key=len)
             self.mot_en_attente = mot_cible
+            # Le grand dictionnaire d'abord : pas besoin de faire
+            # répéter l'utilisateur pour un mot qu'elle peut lire
+            # elle-même.
+            if self.lexique.definition_de(mot_cible):
+                return (f"Tu parles de « {mot_cible} » ? "
+                        + self._chercher_dans_lexique(mot_cible))
             return (f"Hm, je ne suis pas sûre de comprendre. Tu parles de "
                     f"« {mot_cible} » ? Tu peux me l'expliquer : "
                     f"« {mot_cible} est ... »")

@@ -146,6 +146,33 @@ class TesterEnchainements(unittest.TestCase):
         self.discussion.traiter("le félin est un animal qui chasse")
         reponse = self.discussion.traiter("c'est quoi un chat ?")
         self.assertIn("tu m'as appris", reponse)
+    def test_mot_inconnu_trouve_dans_le_grand_dictionnaire(self):
+        # Un mot d'électricien dans une phrase normale : Voline le lit
+        # elle-même dans son grand dictionnaire au lieu de demander.
+        import sqlite3
+        chemin = os.path.join(self.dossier, "data", "lexique.sqlite")
+        base = sqlite3.connect(chemin)
+        base.execute("""CREATE TABLE lexique (
+                            mot TEXT, mot_min TEXT NOT NULL,
+                            categorie TEXT, definition TEXT)""")
+        base.execute("INSERT INTO lexique VALUES (?, ?, ?, ?)",
+                     ("fusible", "fusible", "nom",
+                      "élément qui protège un circuit"))
+        base.commit()
+        base.close()
+        reponse = self.discussion.traiter("j'ai changé le fusible du salon")
+        self.assertIn("fusible", reponse)
+        self.assertIn("circuit", reponse)
+        # et elle l'a enregistré comme à vérifier
+        connue = self.discussion.connaissances.definition_de("fusible")
+        self.assertEqual(connue["etat"], ETAT_A_VERIFIER)
+        self.assertEqual(connue["origine"], "wiktionnaire")
+
+    def test_connaissance_retrouvee_sans_accents(self):
+        self.discussion.traiter("le félin est un animal qui chasse")
+        # écrit sans accents : elle retrouve quand même la connaissance
+        reponse = self.discussion.traiter("c'est quoi un felin ?")
+        self.assertIn("animal qui chasse", reponse)
 
 
 if __name__ == "__main__":

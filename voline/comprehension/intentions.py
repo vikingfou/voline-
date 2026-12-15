@@ -19,7 +19,8 @@ DETERMINEURS = {
 MOTIFS_SALUTATION = re.compile(
     r"^(salut|bonjour|bonsoir|hey|coucou|hello|yo)\b")
 MOTIFS_ETAT = re.compile(
-    r"comment (ça|ca|ca va|tu vas|vas-tu|tu te sens)|^(ça|ca) va\b")
+    r"comment (ça|ca|sa|ca va|tu vas|vas-tu|tu te sens)"
+    r"|^(ça|ca|sa) va\b")
 MOTIFS_IDENTITE = re.compile(
     r"^(comment tu t'?appelles|tu t'?appelles comment|qui es-tu|tu es qui|tu t'?appelles)\b")
 MOTIFS_MERCI = re.compile(r"^(merci|merci beaucoup|nickel|super)\b")

@@ -34,6 +34,8 @@ class TesterLexique(unittest.TestCase):
             ("action", "action", "nom", "un titre qui représente une "
              "part d'une entreprise"),
             ("action", "action", "verbe", "agir"),
+            ("ampère", "ampère", "nom", "unité d'intensité du "
+             "courant électrique"),
         ])
 
     def tearDown(self):
@@ -51,12 +53,21 @@ class TesterLexique(unittest.TestCase):
         entree = lexique.definition_de("XYLOPHONE")
         self.assertEqual(entree["categorie"], "nom")
         self.assertIn("instrument de musique", entree["definition"])
-        self.assertEqual(lexique.nombre_mots(), 4)
+        self.assertEqual(lexique.nombre_mots(), 5)
 
     def tester_les_defs_sont_presentes(self):
         lexique = Lexique(self.chemin)
         entree = lexique.definition_de("action")
         self.assertIn("titre", entree["definition"])
+
+    def tester_recherche_sans_accents_trouve_le_mot_accentue(self):
+        lexique = Lexique(self.chemin)
+        # « amperes » sans accents doit trouver « ampère »
+        entree = lexique.definition_de("ampere")
+        self.assertIsNotNone(entree)
+        self.assertIn("intensit", entree["definition"])
+        # le pluriel inconnu reste inconnu : pas de faux positif
+        self.assertIsNone(lexique.definition_de("amperes"))
 
 
 class TesterLexiqueDansLaConversation(unittest.TestCase):

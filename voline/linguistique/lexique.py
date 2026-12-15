@@ -19,7 +19,13 @@ aucun ralentissement au démarrage, même avec des millions de mots.
 import os
 import sqlite3
 
+from voline.linguistique.analyse import retirer_accents
+
 CHEMIN_PAR_DEFAUT = os.path.join("data", "lexique.sqlite")
+
+# Lettres qui peuvent porter un accent dans un mot stocké : quand on
+# cherche sans accents, on les remplace par un joker SQL.
+ACCENTUABLES = set("aeioucy")
 
 
 class Lexique:
@@ -61,8 +67,31 @@ class Lexique:
             (mot,))
         ligne = curseur.fetchone()
         if not ligne:
+            ligne = self._chercher_sans_accents(connexion, mot)
+        if not ligne:
             return None
         return {"categorie": ligne[0] or "", "definition": ligne[1] or ""}
+
+    @staticmethod
+    def _chercher_sans_accents(connexion, mot: str):
+        """Second essai sans accents : « felin » doit trouver « félin ».
+
+        On cherche avec des jokers SQL puis on garde la seule vraie
+        correspondance (même mot une fois les accents retirés)."""
+        sans = retirer_accents(mot)
+        motif = "".join("_" if c in ACCENTUABLES else c for c in sans)
+        curseur = connexion.execute(
+            """SELECT categorie, definition, mot_min FROM lexique
+               WHERE LENGTH(mot_min) = ? AND mot_min LIKE ?
+               ORDER BY CASE categorie
+                   WHEN 'nom' THEN 0 WHEN 'verbe' THEN 1
+                   WHEN 'adjectif' THEN 2 ELSE 3 END, definition
+               LIMIT 50""",
+            (len(sans), motif))
+        for ligne in curseur.fetchall():
+            if retirer_accents(ligne[2]) == sans:
+                return ligne[0], ligne[1]
+        return None
 
     def nombre_mots(self) -> int:
         connexion = self._ouvrir()
