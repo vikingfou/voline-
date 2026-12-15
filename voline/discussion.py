@@ -225,6 +225,20 @@ class Discussion:
             return (f"Hm, je ne suis pas sûre de comprendre. Tu parles de "
                     f"« {mot_cible} » ? Tu peux me l'expliquer : "
                     f"« {mot_cible} est ... »")
-        return ("Je n'ai pas bien compris cette phrase. Reformule, ou "
-                "enseigne-moi quelque chose avec « X est ... ». "
-                "Tu peux aussi taper /aide.")
+        # Phrase comprise mot à mot mais sens inconnu : Voline ne
+        # reste jamais muette, elle réagit avec ce qu'elle sait.
+        mot_connu = self._mot_connu_dans(mots)
+        if mot_connu:
+            connue = self._definition_connaissance(mot_connu)
+            if connue:
+                return phraseur.reponse_reaction_mot(
+                    mot_connu, connue["definition"])
+        if self.dernier_mot_connu:
+            return phraseur.reponse_rappel_sujet(self.dernier_mot_connu[0])
+        return phraseur.reponse_reaction_generale()
+
+    def _mot_connu_dans(self, mots) -> str:
+        """Le mot de la phrase dont elle connaît la définition."""
+        candidats = [m for m in mots
+                     if len(m) >= 4 and self._definition_connaissance(m)]
+        return max(candidats, key=len) if candidats else ""

@@ -203,6 +203,31 @@ class TesterBanqueDeFormulations(unittest.TestCase):
         self.assertTrue(any("Ça " in v for v in vus),
                         "Le pronom neutre n'est jamais sorti")
 
+    # ---- le moteur de réaction : elle ne reste jamais muette ------------
+
+    def test_reaction_mot_rebondit_avec_sa_connaissance(self):
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_reaction_mot(
+                "chat", "félin domestique")
+            self.assertIn("chat", reponse.lower())
+            self.assertIn("félin domestique", reponse)
+
+    def test_rappel_sujet_cite_le_sujet(self):
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_rappel_sujet("bourse")
+            self.assertIn("bourse", reponse)
+
+    def test_reaction_generale_invite_a_continuer(self):
+        vues = set()
+        for graine in range(NOMBRES_TIRS):
+            phraseur.fixer_aleatoire(graine)
+            reponse = phraseur.reponse_reaction_generale()
+            self.assertTrue(reponse)
+            vues.add(reponse)
+        self.assertGreaterEqual(len(vues), 2)
+
     # ---- Voline ne répète pas toujours la même phrase --------------------
 
     def test_les_formulations_changent_d_un_tir_a_l_autre(self):

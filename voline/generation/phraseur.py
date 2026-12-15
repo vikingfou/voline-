@@ -261,6 +261,43 @@ def reponse_recherche_echouee(mot: str) -> str:
     ))
 
 
+def reponse_reaction_generale() -> str:
+    """Phrase comprise mot à mot mais sens inconnu : Voline réagit
+    quand même au lieu de laisser un blanc."""
+    return _choisir((
+        "Ah oui ? Raconte-moi, je suis curieuse !",
+        ("Hm, je n'ai pas tout saisi, mais continue : j'apprends en "
+         "te lisant. Reformule si tu veux que je comprenne mieux."),
+        ("Intéressant ! Développe un peu : je veux comprendre ce que "
+         "tu me racontes."),
+    ))
+
+
+def reponse_reaction_mot(mot: str, definition: str) -> str:
+    """La phrase mentionne une connaissance à elle : Voline s'en sert
+    pour rebondir."""
+    return _choisir((
+        (f"Tu mentionnes « {mot} » : ça, je connais ! "
+         f"{majuscule(mot)}, c'est {definition}. Mais toi, tu voulais "
+         "me dire quoi exactement ?"),
+        (f"« {mot} »... ça me parle : {definition}. "
+         "Tu me racontais quoi, au fait ?"),
+        (f"Je crois que je comprends : tu parles de {mot} "
+         f"({definition}) ? Confirme-moi ou continue ton histoire !"),
+    ))
+
+
+def reponse_rappel_sujet(sujet: str) -> str:
+    """Elle rapproche la phrase du dernier sujet dont on parlait."""
+    return _choisir((
+        (f"Ça me fait penser à « {sujet} », dont on parlait tout à "
+         "l'heure. C'est lié ?"),
+        (f"Hm, on parlait de « {sujet} » justement avant. Tu veux y "
+         "revenir, ou c'est autre chose ?"),
+        f"D'accord ! Et ça, c'est en rapport avec « {sujet} » ?",
+    ))
+
+
 def reponse_merci(prenom: str = "") -> str:
     qui = f" {prenom}" if prenom else ""
     return _choisir((

@@ -168,6 +168,18 @@ class TesterEnchainements(unittest.TestCase):
         self.assertEqual(connue["etat"], ETAT_A_VERIFIER)
         self.assertEqual(connue["origine"], "wiktionnaire")
 
+    def test_phrase_sans_mystere_reagit_avec_sa_connaissance(self):
+        # tous les mots sont connus (grâce au stock + apprentissage) :
+        # elle rebondit avec ce qu'elle sait au lieu de dire "j'ai pas
+        # compris".
+        self.discussion.traiter("le chat est un félin domestique")
+        self.discussion.vocabulaire.ajouter("dort", "dormir", "verbe")
+        self.discussion.vocabulaire.ajouter("et", "et", "conjonction")
+        self.discussion.vocabulaire.ajouter("le", "le", "determinant")
+        reponse = self.discussion.traiter("le chat dort et le chat dort")
+        self.assertIn("chat", reponse)
+        self.assertIn("félin domestique", reponse)
+
     def test_connaissance_retrouvee_sans_accents(self):
         self.discussion.traiter("le félin est un animal qui chasse")
         # écrit sans accents : elle retrouve quand même la connaissance
