@@ -2,7 +2,7 @@
 
 Le Wiktionnaire (dictionnaire libre de Wikimedia) contient des millions
 de mots français avec leurs définitions. Ce programme télécharge la
-base complète (une fois, fichier d'environ 2 Go) et la transforme en un
+base complète (une fois, fichier d'environ 900 Mo) et la transforme en un
 petit fichier data/lexique.sqlite que VOLINE lit ensuite comme une
 bibliothèque, en local, sans Internet.
 
@@ -123,7 +123,7 @@ def telecharger_dump():
         print("Le fichier du Wiktionnaire est déjà là, on le réutilise.")
         return
     print(f"Téléchargement du Wiktionnaire ({URL_DUMP})...")
-    print("C'est long (environ 2 Go) : laisse tourner.")
+    print("C'est long (environ 900 Mo) : laisse tourner.")
     requete = urllib.request.Request(URL_DUMP, headers={
         "User-Agent": "VolineBuilder/1.0 (lexique pour VOLINE)"})
     source = urllib.request.urlopen(requete, timeout=120)
