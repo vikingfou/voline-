@@ -67,12 +67,11 @@ def principal() -> int:
         if bulletin:
             print(bulletin)
         try:
-            encore = input("\nAutre leçon ? (entrée pour oui, autre chose "
-                           "pour non) : ").strip().lower()
+            encore = input("\nAutre leçon ? (oui / non) : ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             print("\nÉcole fermée. Voline n'oublie rien de ses leçons !")
             return 0
-        if encore:
+        if encore in ("non", "n", "stop", "q", "/quit"):
             print("École fermée. Voline n'oublie rien de ses leçons !")
             return 0
 
