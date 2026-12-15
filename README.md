@@ -16,7 +16,8 @@ Son cerveau est un **moteur linguistique** : un vocabulaire français, des règl
 Aucune dépendance. Il faut juste **Python 3** (testé avec Python 3.12+).
 
 ```bash
-python main.py
+python main.py      # en console
+python fenetre.py   # ou en fenêtre graphique
 ```
 
 Les bases de données SQLite (vocabulaire, connaissances) sont créées automatiquement au premier lancement dans `bases/`.
@@ -82,6 +83,16 @@ Chaque connaissance porte son origine et son état :
 | `FIABLE` | Confirmé explicitement (« c'est vrai ») |
 
 « c'est faux » supprime une connaissance fausse. Voline ne présente jamais une information « entendue » comme une vérité.
+
+## Deux façons de lui parler
+
+| | Console (`main.py`) | Fenêtre (`fenetre.py`) |
+|---|---|---|
+| Style | invite de commande | messagerie, thème sombre |
+| Cerveau | le même | le même |
+| Mémoires et bases | partagées | partagées |
+
+Ce qu'elle apprend dans l'un, elle le retrouve dans l'autre : même cerveau, même mémoire.
 
 ## Architecture
 
