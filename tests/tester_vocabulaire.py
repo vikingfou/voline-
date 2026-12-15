@@ -48,7 +48,7 @@ class TestVocabulaire(unittest.TestCase):
         self.vocabulaire = Vocabulaire(os.path.join(self.dossier, "v.sqlite"))
 
     def test_stock_initial_charge(self):
-        self.assertGreaterEqual(self.vocabulaire.nombre_mots(), 100)
+        self.assertGreaterEqual(self.vocabulaire.nombre_mots(), 500)
         self.assertTrue(self.vocabulaire.connaitre("chat"))
         self.assertFalse(self.vocabulaire.connaitre("xylophone"))
 

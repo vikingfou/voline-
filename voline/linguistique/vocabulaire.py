@@ -34,12 +34,22 @@ class Vocabulaire:
                    mot TEXT PRIMARY KEY
                )""")
         self.connexion.commit()
-        if self.nombre_mots() == 0:
-            self._remplir_stock()
+        self._remplir_stock()
 
     def _remplir_stock(self):
-        for mot, lemme, categorie, genre, nombre, feminin in STOCK:
-            self.ajouter(mot, lemme, categorie, genre, nombre, feminin)
+        """Synchronise la base avec le stock initial.
+
+        Utilisé à chaque ouverture : les mots nouveaux du stock sont
+        ajoutés (jamais écrasés), ainsi VOLINE grandit sans perdre ce
+        qu'elle a déjà appris par ailleurs.
+        """
+        self.connexion.executemany(
+            "INSERT OR IGNORE INTO mots "
+            "(mot, lemme, categorie, genre, nombre, feminin) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(mot, lemme, categorie, genre, nombre, feminin)
+             for mot, lemme, categorie, genre, nombre, feminin in STOCK])
+        self.connexion.commit()
         for prep in ("au", "aux", "à", "avec", "dans", "pour", "par",
                      "sur", "sous", "vers", "chez", "sans", "entre",
                      "comme", "que", "qui", "si"):
