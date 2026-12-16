@@ -35,12 +35,18 @@ def cerveau_disponible(chemin: str) -> bool:
 
 
 class MoteurGGUF:
-    """Enveloppe llama-cpp-python : charge le GGUF une fois, repond."""
+    """Enveloppe llama-cpp-python : charge le GGUF une fois, repond.
+
+    n_gpu_layers : -1 = tout le cerveau sur la carte graphique (si le
+    lecteur CUDA est installe), 0 = processeur seulement. Avec un
+    lecteur CPU, la valeur est simplement ignoree.
+    """
 
     def __init__(self, chemin: str, prompt_systeme: str,
                  contexte: int = 4096, threads: int = 0,
                  temperature: float = 0.8, top_p: float = 0.95,
-                 max_reponse: int = 512, nb_echanges: int = 8):
+                 max_reponse: int = 512, nb_echanges: int = 8,
+                 n_gpu_layers: int = -1):
         if not cerveau_disponible(chemin):
             raise ErreurMoteur(
                 f"Aucun cerveau GGUF a l'emplacement : {chemin}")
@@ -60,6 +66,7 @@ class MoteurGGUF:
                 model_path=chemin,
                 n_ctx=max(512, contexte),
                 n_threads=threads or None,
+                n_gpu_layers=n_gpu_layers,
                 verbose=False,
             )
         except Exception as erreur:

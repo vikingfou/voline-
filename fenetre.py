@@ -28,7 +28,8 @@ def creer_cerveau():
             temperature=config["temperature"],
             top_p=config["top_p"],
             max_reponse=config["max_reponse"],
-            nb_echanges=config["nb_echanges_memoire"])
+            nb_echanges=config["nb_echanges_memoire"],
+            n_gpu_layers=config.get("gpu", -1))
     except ErreurMoteur as erreur:
         print(f"[Cerveau ignoré] {erreur}")
         return None

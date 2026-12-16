@@ -21,6 +21,9 @@ DEFAUTS = {
     "max_reponse": 512,
     # Combien d'echanges precedents Voline relit avant de repondre.
     "nb_echanges_memoire": 8,
+    # -1 = tout le cerveau sur la carte graphique (lecteur CUDA requis),
+    # 0 = processeur seulement. Ignore sans carte graphique.
+    "gpu": -1,
     # 0 = laisse llama.cpp choisir (autant de fils que de coeurs).
     "threads": 0,
 }
