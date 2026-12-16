@@ -12,10 +12,14 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAUTS = {
     # Le cerveau GGUF (remplacable par n'importe quel GGUF llama.cpp).
     "modele": "data/modeles/voline.gguf",
-    # Serveur llama.cpp (llama-server.exe sur la carte graphique).
-    # Vide = on utilise le fichier GGUF directement. Exemple :
-    # "http://127.0.0.1:8080"
+    # Serveur llama.cpp ou Ollama (cerveau sur la carte graphique).
+    # Vide = on utilise le fichier GGUF directement. Exemples :
+    # "http://127.0.0.1:8080" (llama-server)
+    # "http://127.0.0.1:11434" (Ollama)
     "serveur": "",
+    # Le nom du modele a demander au serveur. Vide = le premier
+    # modele installe est utilise automatiquement.
+    "serveur_modele": "",
     # Fenetre de contexte du modele (memoire de conversation).
     "contexte": 4096,
     # Creativite : 0.7-0.9 = vivant, > 1.0 = delire.

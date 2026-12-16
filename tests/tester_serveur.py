@@ -89,3 +89,27 @@ class TesterFabriqueCerveau(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TesterAutoDetection(unittest.TestCase):
+    def test_le_premier_modele_est_detecte_tout_seul(self):
+        liste = json.dumps({
+            "data": [{"id": "hf.co/OpenLLM-France/Luciole-8B-Instruct-1.1-GGUF:Q4_K_M"}]
+        }).encode("utf-8")
+        with mock.patch("voline.moteur.urllib.request.urlopen",
+                        return_value=FausseReponse(liste)):
+            moteur = MoteurServeur("http://127.0.0.1:11434", "systeme")
+        self.assertEqual(moteur.modele,
+                         "hf.co/OpenLLM-France/Luciole-8B-Instruct-1.1-GGUF:Q4_K_M")
+
+    def test_erreur_http_explique_le_probleme(self):
+        import urllib.error
+        moteur = MoteurServeur("http://127.0.0.1:8080", "systeme",
+                               modele="voline")
+        erreur = urllib.error.HTTPError(
+            "url", 404, "Not Found", {}, io.BytesIO(b"model not found"))
+        with mock.patch("voline.moteur.urllib.request.urlopen",
+                        side_effect=erreur):
+            with self.assertRaises(ErreurMoteur) as attrape:
+                moteur.generer("salut")
+        self.assertIn("404", str(attrape.exception))

@@ -11,6 +11,7 @@ restent gérées par les moteurs faits main.
 """
 
 import os
+import sys
 
 from voline.apprentissage.integrateur import Integrateur
 from voline.comprehension import intentions
@@ -72,7 +73,10 @@ class Discussion:
             historique = historique[:-1]
         try:
             reponse = self.cerveau.generer(texte, historique=historique)
-        except Exception:
+        except Exception as erreur:
+            # On explique pourquoi le cerveau se tait au lieu de
+            # laisser le repli fait main passer pour un choix.
+            print(f"[Cerveau muet] {erreur}", file=sys.stderr)
             reponse = ""
         return reponse or self._repondre_inconnu(
             {"type": "inconnu", "phrase": texte})

@@ -98,22 +98,40 @@ class MoteurGGUF:
 
 
 class MoteurServeur:
-    """Cerveau fourni par llama-server (le programme officiel llama.cpp).
+    """Cerveau fourni par llama-server ou Ollama.
 
     llama-server tourne a cote, dans sa propre fenetre, et met le GGUF
     sur la carte graphique. Voline lui parle par le reseau local (HTTP)
     — rien d'externe, tout reste sur ta machine.
+
+    modele : le nom du modele a demander au serveur (Ollama l'exige).
+    Vide = on demande au serveur son premier modele installe.
     """
 
     def __init__(self, url: str, prompt_systeme: str,
                  temperature: float = 0.8, top_p: float = 0.95,
-                 max_reponse: int = 512, nb_echanges: int = 8):
+                 max_reponse: int = 512, nb_echanges: int = 8,
+                 modele: str = ""):
         self.url = url.rstrip("/")
+        self.modele = modele.strip()
+        if not self.modele:
+            self.modele = self._premier_modele()
         self.prompt_systeme = prompt_systeme
         self.temperature = temperature
         self.top_p = top_p
         self.max_reponse = max_reponse
         self.nb_echanges = nb_echanges
+
+    def _premier_modele(self) -> str:
+        """Demande au serveur le nom de son premier modele installe."""
+        try:
+            with urllib.request.urlopen(self.url + "/v1/models",
+                                        timeout=5) as reponse:
+                liste = _json.loads(reponse.read().decode("utf-8"))
+            donnees = liste.get("data") or []
+            return str(donnees[0].get("id", "")) if donnees else ""
+        except Exception:
+            return ""
 
     def generer(self, texte: str, historique=None) -> str:
         messages = [{"role": "system", "content": self.prompt_systeme}]
@@ -125,14 +143,25 @@ class MoteurServeur:
         requete = urllib.request.Request(
             self.url + "/v1/chat/completions",
             data=_json.dumps({
+                "model": self.modele,
                 "messages": messages,
                 "temperature": self.temperature,
                 "top_p": self.top_p,
                 "max_tokens": self.max_reponse,
             }).encode("utf-8"),
             headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(requete, timeout=300) as reponse:
-            sortie = _json.loads(reponse.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(requete, timeout=300) as reponse:
+                sortie = _json.loads(reponse.read().decode("utf-8"))
+        except urllib.error.HTTPError as erreur:
+            detail = ""
+            try:
+                detail = erreur.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                pass
+            raise ErreurMoteur(
+                f"Le serveur du cerveau a refuse la demande "
+                f"(HTTP {erreur.code}) : {detail}") from erreur
         contenu = (sortie.get("choices") or [{}])[0].get("message", {})\
             .get("content", "")
         return contenu.strip()
@@ -167,7 +196,8 @@ def creer_moteur(config: dict, prompt_systeme: str):
             temperature=config.get("temperature", 0.8),
             top_p=config.get("top_p", 0.95),
             max_reponse=config.get("max_reponse", 512),
-            nb_echanges=config.get("nb_echanges_memoire", 8))
+            nb_echanges=config.get("nb_echanges_memoire", 8),
+            modele=config.get("serveur_modele", ""))
 
     chemin = resoudre_chemin(config.get("modele",
                                         "data/modeles/voline.gguf"))
