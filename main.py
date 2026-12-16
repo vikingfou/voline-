@@ -20,9 +20,9 @@ Commandes :
 import os
 import sys
 
-from voline.configuration import charger_config, resoudre_chemin
+from voline.configuration import charger_config
 from voline.discussion import Discussion
-from voline.moteur import ErreurMoteur, MoteurGGUF, cerveau_disponible
+from voline.moteur import ErreurMoteur, creer_moteur
 from voline.personnalite import PROMPT_SYSTEME
 
 BANNIERE = r"""
@@ -72,22 +72,12 @@ def boucle():
     # vrai modele de langage en local, en gardant son école fait main.
     cerveau = None
     config = charger_config()
-    chemin_modele = resoudre_chemin(config["modele"])
-    if cerveau_disponible(chemin_modele):
-        try:
-            print("VOLINE charge son cerveau GGUF... (quelques secondes)")
-            cerveau = MoteurGGUF(
-                chemin_modele, PROMPT_SYSTEME,
-                contexte=config["contexte"],
-                threads=config["threads"],
-                temperature=config["temperature"],
-                top_p=config["top_p"],
-                max_reponse=config["max_reponse"],
-                nb_echanges=config["nb_echanges_memoire"],
-                n_gpu_layers=config.get("gpu", -1))
-            print("Cerveau GGUF chargé.")
-        except ErreurMoteur as erreur:
-            print(f"[Cerveau ignoré] {erreur}")
+    try:
+        print("VOLINE cherche son cerveau...")
+        cerveau = creer_moteur(config, PROMPT_SYSTEME)
+        print("Cerveau chargé.")
+    except ErreurMoteur as erreur:
+        print(f"[Cerveau absent] {erreur}")
 
     discussion = Discussion(cerveau=cerveau)
     print(f"Vocabulaire de départ : {discussion.vocabulaire.nombre_mots()} mots.")

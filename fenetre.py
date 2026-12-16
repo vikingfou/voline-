@@ -7,31 +7,19 @@ La console reste disponible : python main.py
 
 import sys
 
-from voline.configuration import charger_config, resoudre_chemin
+from voline.configuration import charger_config
 from voline.discussion import Discussion
 from voline.interface.fenetre import FenetreVoline
-from voline.moteur import ErreurMoteur, MoteurGGUF, cerveau_disponible
+from voline.moteur import ErreurMoteur, creer_moteur
 from voline.personnalite import PROMPT_SYSTEME
 
 
 def creer_cerveau():
-    """Charge le cerveau GGUF s'il est présent, sinon renvoie None."""
-    config = charger_config()
-    chemin = resoudre_chemin(config["modele"])
-    if not cerveau_disponible(chemin):
-        return None
+    """Charge le cerveau (serveur llama.cpp ou GGUF local), sinon None."""
     try:
-        return MoteurGGUF(
-            chemin, PROMPT_SYSTEME,
-            contexte=config["contexte"],
-            threads=config["threads"],
-            temperature=config["temperature"],
-            top_p=config["top_p"],
-            max_reponse=config["max_reponse"],
-            nb_echanges=config["nb_echanges_memoire"],
-            n_gpu_layers=config.get("gpu", -1))
+        return creer_moteur(charger_config(), PROMPT_SYSTEME)
     except ErreurMoteur as erreur:
-        print(f"[Cerveau ignoré] {erreur}")
+        print(f"[Cerveau absent] {erreur}")
         return None
 
 

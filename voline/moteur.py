@@ -10,7 +10,10 @@ un francais plus naturel ; un modele generaliste (Qwen) sera plus
 intelligent mais bavard en anglais.
 """
 
+import json as _json
 import os
+import urllib.error
+import urllib.request
 
 
 class ErreurMoteur(Exception):
@@ -92,3 +95,90 @@ class MoteurGGUF:
         contenu = (sortie.get("choices") or [{}])[0].get("message", {})\
             .get("content", "")
         return contenu.strip()
+
+
+class MoteurServeur:
+    """Cerveau fourni par llama-server (le programme officiel llama.cpp).
+
+    llama-server tourne a cote, dans sa propre fenetre, et met le GGUF
+    sur la carte graphique. Voline lui parle par le reseau local (HTTP)
+    — rien d'externe, tout reste sur ta machine.
+    """
+
+    def __init__(self, url: str, prompt_systeme: str,
+                 temperature: float = 0.8, top_p: float = 0.95,
+                 max_reponse: int = 512, nb_echanges: int = 8):
+        self.url = url.rstrip("/")
+        self.prompt_systeme = prompt_systeme
+        self.temperature = temperature
+        self.top_p = top_p
+        self.max_reponse = max_reponse
+        self.nb_echanges = nb_echanges
+
+    def generer(self, texte: str, historique=None) -> str:
+        messages = [{"role": "system", "content": self.prompt_systeme}]
+        for echange in list(historique or [])[-self.nb_echanges:]:
+            role = "assistant" if echange.get("role") == "voline" else "user"
+            messages.append({"role": role,
+                             "content": echange.get("contenu", "")})
+        messages.append({"role": "user", "content": texte})
+        requete = urllib.request.Request(
+            self.url + "/v1/chat/completions",
+            data=_json.dumps({
+                "messages": messages,
+                "temperature": self.temperature,
+                "top_p": self.top_p,
+                "max_tokens": self.max_reponse,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(requete, timeout=300) as reponse:
+            sortie = _json.loads(reponse.read().decode("utf-8"))
+        contenu = (sortie.get("choices") or [{}])[0].get("message", {})\
+            .get("content", "")
+        return contenu.strip()
+
+
+def serveur_disponible(url: str) -> bool:
+    """Vrai si llama-server repond a cette adresse."""
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/models",
+                                    timeout=3):
+            return True
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def creer_moteur(config: dict, prompt_systeme: str):
+    """Fabrique le bon cerveau selon la config :
+    - cle « serveur » renseignee -> llama-server (GPU, recommande)
+    - sinon -> fichier GGUF local via llama-cpp-python.
+    """
+    from voline.configuration import resoudre_chemin
+
+    url = str(config.get("serveur") or "").strip()
+    if url:
+        if not serveur_disponible(url):
+            raise ErreurMoteur(
+                f"Le serveur du cerveau ne repond pas a {url}\n"
+                "Lance d'abord lancer_serveur.bat (sa fenetre doit "
+                "rester ouverte).")
+        return MoteurServeur(
+            url, prompt_systeme,
+            temperature=config.get("temperature", 0.8),
+            top_p=config.get("top_p", 0.95),
+            max_reponse=config.get("max_reponse", 512),
+            nb_echanges=config.get("nb_echanges_memoire", 8))
+
+    chemin = resoudre_chemin(config.get("modele",
+                                        "data/modeles/voline.gguf"))
+    if not cerveau_disponible(chemin):
+        raise ErreurMoteur(MESSAGE_CERVEAU_MANQUANT)
+    return MoteurGGUF(
+        chemin, prompt_systeme,
+        contexte=config.get("contexte", 4096),
+        threads=config.get("threads", 0),
+        temperature=config.get("temperature", 0.8),
+        top_p=config.get("top_p", 0.95),
+        max_reponse=config.get("max_reponse", 512),
+        nb_echanges=config.get("nb_echanges_memoire", 8),
+        n_gpu_layers=config.get("gpu", -1))

@@ -235,3 +235,23 @@ definitions apprises (avec les niveaux de confiance), la recherche et
 la banque de discussions restent gérés par les moteurs faits main. Si
 Voline répond elle-même à une question de dictionnaire, sa réponse
 s'enregistre comme « à vérifier » : tu la valides comme le reste.
+
+### Le mode carte graphique (recommandé) : llama-server
+
+Pour libérer la RAM et gagner en vitesse, le cerveau peut tourner sur
+ta carte graphique grâce au programme officiel **llama.cpp** :
+
+1. Va sur https://github.com/ggml-org/llama.cpp/releases et télécharge
+   l'archive CUDA pour Windows : `llama-...-bin-win-cuda-12.4-x64.zip`
+   (+ l'archive `cudart-...` si elle est proposée, pour les DLL NVIDIA)
+2. Décompresse le contenu **dans le dossier VOLINE** (à côté de
+   `main.py`) : tu dois y voir `llama-server.exe`
+3. Dans `config.json`, renseigne la clé `"serveur":
+   "http://127.0.0.1:8080"`
+4. Double-clique sur `lancer_serveur.bat` — sa fenêtre doit rester
+   ouverte (c'est le cerveau qui tourne)
+5. Lance `python main.py` ou `python fenetre.py` : VOLINE détecte le
+   serveur tout seul
+
+Dans ce mode, `llama-cpp-python` n'est plus nécessaire du tout, et le
+GGUF tient entièrement dans la mémoire de la carte graphique.

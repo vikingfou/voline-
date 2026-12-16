@@ -1,0 +1,15 @@
+@echo off
+rem ============================================================
+rem  Le cerveau de VOLINE sur ta carte graphique (llama.cpp)
+rem
+rem  Avant de lancer ce fichier :
+rem    1. Telecharge la version CUDA de llama.cpp (voir README,
+rem       section Le cerveau GGUF)
+rem    2. Place llama-server.exe et tous les fichiers .dll de
+rem       l'archive DANS CE DOSSIER (a cote de ce fichier .bat)
+rem
+rem  Cette fenetre doit rester OUVERTE pendant que VOLINE tourne.
+rem ============================================================
+echo Le cerveau de VOLINE demarre sur la carte graphique...
+llama-server.exe -m data\modeles\voline.gguf -c 4096 -ngl 99 --port 8080
+pause
