@@ -37,6 +37,7 @@ BANNIERE = r"""
 
 AIDE = """Commandes :
   /connaissances      tout ce que VOLINE sait (avec niveaux de confiance)
+  /oublier mot        fait oublier une définition à VOLINE
   /profil             ce qu'elle sait de toi
   /effacer            vide l'historique de conversation
   /quit               quitte
@@ -127,6 +128,13 @@ def boucle():
         if commande == "/effacer":
             discussion.memoire.effacer()
             print("Historique de conversation effacé.")
+            continue
+        if commande.startswith("/oublier "):
+            mot = entree[len("/oublier "):].strip()
+            if mot and discussion.apprentissage.contredire(mot):
+                print(f"VOLINE a oublié « {mot} ».")
+            else:
+                print(f"VOLINE ne connaissait pas « {mot} ».")
             continue
         if entree.startswith("/"):
             print(f"Commande inconnue : {entree} (tape /aide)")
