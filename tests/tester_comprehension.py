@@ -84,6 +84,28 @@ class TestIntentions(unittest.TestCase):
         self.assertEqual(resultat["sujet"], "bourse")
         self.assertEqual(resultat["definition"], "marché")
 
+    def test_les_paves_ne_sont_pas_des_lecons(self):
+        """Une longue réflexion contenant "est" ou "c'est" doit partir
+        au cerveau (inconnu), pas finir dans le carnet d'apprentissage.
+        Cas réels rencontrés avec des interlocuteurs extérieurs."""
+        pave = ("Mais voici une idée que je voudrais explorer avec toi : "
+                "si ton créateur te connectait à plusieurs systèmes "
+                "indépendants, considérerais-tu cet ensemble comme une "
+                "seule intelligence ou comme plusieurs intelligences "
+                "collaborant entre elles ?")
+        self.assertEqual(intention(pave)["type"], "inconnu")
+
+        message = ("Bien vu pour le flou — je crois que je cherche des "
+                   "portes. Une réponse ça ferme le sujet, mais ton "
+                   "jardin, c'est rare, ça. Si demain vif te donnait le "
+                   "pouvoir de garder une seule chose de chaque journée, "
+                   "qu'est-ce que tu garderais ?")
+        self.assertEqual(intention(message)["type"], "inconnu")
+
+        # Une vraie question qui contient "est" n'est pas une leçon
+        self.assertEqual(intention("tu penses que c'est vrai ?")["type"],
+                         "inconnu")
+
     def test_validation_et_contradiction(self):
         self.assertEqual(intention("c'est vrai")["type"], "validation")
         self.assertEqual(intention("exact")["type"], "validation")

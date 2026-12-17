@@ -56,6 +56,10 @@ MOTIFS_CONTRADICTION = re.compile(
 MOTIFS_AFFIRMATION = re.compile(
     r"^(.+?)\s+(?:est|c'est|sont)\s+(.+)$")
 
+# Une leçon a un sujet court ("le RSI", "la bourse"). Si le texte avant
+# le verbe est un pavé, ce n'est pas une leçon : c'est une conversation.
+MAX_MOTS_SUJET_AFFIRMATION = 6
+
 
 def intention(phrase: str) -> dict:
     """Détermine l'intention d'une phrase et extrait ses informations.
@@ -107,7 +111,12 @@ def intention(phrase: str) -> dict:
     if m and not commence_par_interrogatif(m.group(1)):
         sujet = nettoyer_sujet(m.group(1))
         contenu = nettoyer_sujet(m.group(2))
-        if sujet and contenu:
+        # Un pavé qui contient "est" n'est pas une leçon (une vraie
+        # question ou une longue réflexion doit partir au cerveau).
+        une_lecon = (sujet and contenu
+                     and "?" not in phrase
+                     and len(sujet.split()) <= MAX_MOTS_SUJET_AFFIRMATION)
+        if une_lecon:
             return {"type": "affirmation", "sujet": sujet, "definition": contenu}
 
     if MOTIFS_MERCI.match(p):
