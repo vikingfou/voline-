@@ -78,13 +78,15 @@ class MoteurGGUF:
 
     # ---- conversation -------------------------------------------------------
 
-    def generer(self, texte: str, historique=None) -> str:
+    def generer(self, texte: str, historique=None, contexte: str = "") -> str:
         """Repond a une phrase, en tenant compte des derniers echanges."""
         historique = list(historique or [])[-self.nb_echanges:]
-        messages = [{"role": "system", "content": self.prompt_systeme}]
+        messages = [{"role": "system",
+                     "content": self.prompt_systeme + _ajouter(contexte)}]
         for echange in historique:
             role = "assistant" if echange.get("role") == "voline" else "user"
-            messages.append({"role": role, "content": echange.get("texte", "")})
+            contenu = echange.get("contenu", echange.get("texte", ""))
+            messages.append({"role": role, "content": contenu})
         messages.append({"role": "user", "content": texte})
         sortie = self.llm.create_chat_completion(
             messages=messages,
@@ -133,8 +135,9 @@ class MoteurServeur:
         except Exception:
             return ""
 
-    def generer(self, texte: str, historique=None) -> str:
-        messages = [{"role": "system", "content": self.prompt_systeme}]
+    def generer(self, texte: str, historique=None, contexte: str = "") -> str:
+        messages = [{"role": "system",
+                     "content": self.prompt_systeme + _ajouter(contexte)}]
         for echange in list(historique or [])[-self.nb_echanges:]:
             role = "assistant" if echange.get("role") == "voline" else "user"
             messages.append({"role": role,
@@ -165,6 +168,12 @@ class MoteurServeur:
         contenu = (sortie.get("choices") or [{}])[0].get("message", {})\
             .get("content", "")
         return contenu.strip()
+
+
+def _ajouter(contexte: str) -> str:
+    """Renvoie le contexte supplementaire (carnet de bourse...) a
+    coller a la suite du prompt systeme, ou une chaine vide."""
+    return "\n\n" + contexte.strip() if contexte and contexte.strip() else ""
 
 
 def serveur_disponible(url: str) -> bool:

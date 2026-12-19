@@ -14,6 +14,7 @@ import os
 import sys
 
 from voline.apprentissage.integrateur import Integrateur
+from voline.bourse import carnet as carnet_bourse
 from voline.comprehension import intentions
 from voline.connaissances.base import BaseConnaissances
 from voline.conversation.banque import BanqueDiscussions
@@ -37,6 +38,11 @@ class Discussion:
         self.connaissances = BaseConnaissances(os.path.join(dossier_bases, "connaissances.sqlite"))
         self.memoire = MemoireConversation(os.path.join(dossier_donnees, "conversation.json"))
         self.apprentissage = Integrateur(self.connaissances, self.vocabulaire)
+        # Le carnet de bourse de vif (bases/carnet_bourse.json) : ses
+        # regles, ses setups, ses trades. Glisse au cerveau a chaque
+        # question pour qu'il se souvienne de la facon de trader de vif.
+        self.carnet = carnet_bourse.CarnetBourse(
+            os.path.join(dossier_bases, "carnet_bourse.json"))
         # Le grand dictionnaire (data/lexique.sqlite), s'il est présent.
         self.lexique = Lexique(os.path.join(dossier_donnees, "lexique.sqlite"))
         # La banque de discussions (data/conversations.sqlite) : des
@@ -72,7 +78,8 @@ class Discussion:
         if historique and historique[-1].get("contenu", "").strip() == texte.strip():
             historique = historique[:-1]
         try:
-            reponse = self.cerveau.generer(texte, historique=historique)
+            reponse = self.cerveau.generer(texte, historique=historique,
+                                           contexte=self.carnet.en_resume())
         except Exception as erreur:
             # On explique pourquoi le cerveau se tait au lieu de
             # laisser le repli fait main passer pour un choix.

@@ -20,10 +20,12 @@ class FauxCerveau:
         self.reponse = reponse
         self.derniere_question = None
         self.dernier_historique = None
+        self.dernier_contexte = None
 
-    def generer(self, texte, historique=None):
+    def generer(self, texte, historique=None, contexte=""):
         self.derniere_question = texte
         self.dernier_historique = list(historique or [])
+        self.dernier_contexte = contexte
         return self.reponse
 
 
@@ -80,6 +82,16 @@ class TesterDiscussionAvecCerveau(unittest.TestCase):
         # Le premier echange doit avoir ete transmis comme contexte.
         contenu = [e.get("contenu") for e in self.cerveau.dernier_historique]
         self.assertIn("salut", contenu)
+
+    def test_le_cerveau_recoit_le_carnet_de_bourse(self):
+        self.discussion.carnet.ajouter_regle("risque maximum 1000 euros")
+        self.discussion.traiter("salut")
+        self.assertIsNotNone(self.cerveau.dernier_contexte)
+        self.assertIn("1000 euros", self.cerveau.dernier_contexte)
+
+    def test_carnet_vide_n_envoie_rien(self):
+        self.discussion.traiter("salut")
+        self.assertEqual(self.cerveau.dernier_contexte, "")
 
     def test_lecole_ne_passe_pas_par_le_cerveau(self):
         reponse = self.discussion.traiter("le chat est un félin domestique")

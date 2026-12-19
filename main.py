@@ -37,6 +37,7 @@ BANNIERE = r"""
 
 AIDE = """Commandes :
   /connaissances      tout ce que VOLINE sait (avec niveaux de confiance)
+  /carnet             le carnet de bourse (regles, setups, trades)
   /oublier mot        fait oublier une définition à VOLINE
   /profil             ce qu'elle sait de toi
   /effacer            vide l'historique de conversation
@@ -44,6 +45,20 @@ AIDE = """Commandes :
 
 Pour apprendre : « X est ... » puis « c'est vrai » (ou « c'est faux »)
 Pour chercher :  « cherche mot »"""
+
+
+def afficher_carnet(discussion):
+    donnees = discussion.carnet.donnees
+    titres = {"regles": "Mes regles", "setups": "Mes setups",
+              "historique": "Mes trades et lecons"}
+    vide = True
+    for cle, titre in titres.items():
+        print(f"  -- {titre} --")
+        for entree in donnees[cle]:
+            print(f"  {entree}")
+            vide = False
+    if vide:
+        print("  (carnet vide : dis-lui tes regles, elle les retiendra)")
 
 
 def afficher_connaissances(discussion):
@@ -121,6 +136,9 @@ def boucle():
             continue
         if commande == "/connaissances":
             afficher_connaissances(discussion)
+            continue
+        if commande == "/carnet":
+            afficher_carnet(discussion)
             continue
         if commande == "/profil":
             afficher_profil(discussion)
