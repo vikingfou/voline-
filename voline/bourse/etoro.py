@@ -120,7 +120,7 @@ def _identifiant_dans(texte_json: str, nom: str):
     except ValueError:
         return None
     for item in donnees.get("items") or []:
-        if str(item.get("internalSymbolFull", "")).upper() == nom:
+        if str(item.get("internalSymbolFull", "")).upper() == nom.upper():
             return item.get("instrumentId")
     return None
 
