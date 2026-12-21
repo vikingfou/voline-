@@ -215,7 +215,7 @@ class Stella:
         self._derniere_peinture = 0.0
         self._dernier_prix_vivant = None   # le prix du flux, s'il vit
         # Son portefeuille a elle : 1 000 euros en papier, decides par
-        # vif. Elle trade toute seule (stratege maison, jamais du reel).
+        # vif. Elle trade toute seule avec son cerveau, jamais du reel.
         from voline.bourse import portefeuille as module_portefeuille
         self.portefeuille = module_portefeuille.Portefeuille(
             os.path.join(self.discussion.dossier_donnees,
@@ -537,7 +537,6 @@ class Stella:
             self._bougies = list(bougies)
             self._peindre_graphique()
             self._rafraichir_capital()
-            self._proteger_positions()
             self._essayer_decision()
             self._etat_graphique()
             # La bougie vit maintenant en direct : on ouvre le flux.
@@ -610,10 +609,9 @@ class Stella:
         self._derniere_peinture = maintenant
         self._peindre_graphique()
         self._rafraichir_capital()
-        # Le filet de securite, a chaque prix. La vraie decision, elle,
-        # vient de son cerveau a intervalles reguliers (voir
-        # _essayer_decision).
-        self._proteger_positions()
+        # La vraie decision vient de son cerveau a intervalles
+        # reguliers : plus aucun filet automatique (decide par vif,
+        # elle est libre de gerer son argent comme elle l'entend).
         self._essayer_decision()
         valeur = prix["dernier"]
         self._etat_graphique(
@@ -640,11 +638,21 @@ class Stella:
         tk.Label(ligne, text="  son capital \u00e0 elle, elle d\u00e9cide",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="left", pady=(10, 0))
-        self.etat_positions = tk.Label(cadre, text="", font=POLICE_PETITE,
+        ligne2 = tk.Frame(cadre, bg=COULEURS["panneau"])
+        ligne2.pack(fill="x", padx=10, pady=(0, 2))
+        self.etat_positions = tk.Label(ligne2, text="", font=POLICE_PETITE,
                                        fg=COULEURS["sombre"],
                                        bg=COULEURS["panneau"],
                                        justify="left", anchor="w")
-        self.etat_positions.pack(fill="x", padx=10, pady=(0, 4))
+        self.etat_positions.pack(side="left", fill="x", expand=True)
+        # Si elle a tout perdu, vif peut la recharger d'un clic : ses
+        # 1 000 euros repartent, comme une cagnotte qu'on remplit.
+        tk.Button(ligne2, text="Lui redonner 1 000 \u20ac",
+                  command=self.recapitaliser, relief="flat",
+                  cursor="hand2", font=POLICE_PETITE,
+                  bg=COULEURS["panneau_clair"], fg=COULEURS["sombre"],
+                  activebackground=COULEURS["violet"],
+                  activeforeground="white").pack(side="right")
         # L'historique de ses trades, juste a cote de son argent :
         # les positions ouvertes au-dessus, les trades fermes dessous.
         self.liste_trades = tk.Listbox(
@@ -707,21 +715,18 @@ class Stella:
         if not liste.size():
             liste.insert("end", "(pas encore de trade)")
 
-    # ---- sa vie de gerante (trades papier autonomes) --------------------------
-
-    def _proteger_positions(self):
-        """Le filet de securite, a chaque prix : une position qui perd
-        trop est coupee, meme si elle y croit encore."""
-        if not self._bougies or not self.portefeuille.positions:
+    def recapitaliser(self):
+        """Le clic de vif : elle repart avec ses 1 000 euros. Elle le
+        sait (le message passe dans le tchat), et son porte-monnaie se
+        repeint."""
+        montant, message = self.portefeuille.recapitaliser()
+        if not montant:
+            self._rafraichir_capital()
             return
-        from voline.bourse import stratege
-        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
-        prix = self._dernier_prix_vivant \
-            or self._bougies[-1].get("fermeture")
-        action = stratege.decider(self._bougies, self.portefeuille,
-                                  prix, symbole)
-        if action:
-            self.executer_trade(action, symbole)
+        self._rafraichir_capital()
+        self.afficher(message, "systeme")
+
+    # ---- sa vie de gerante (trades papier autonomes) --------------------------
 
     def _essayer_decision(self, force: bool = False):
         """Elle gere toute seule : au plus une consultation de son

@@ -77,6 +77,7 @@ class Portefeuille:
         self.capital = capital_initial     # le cash libre
         self.positions = []                # les positions ouvertes
         self.historique = []               # les trades fermes
+        self.recharges = []                # les coups de pouce de vif
         self._charger()
 
     # ---- persistence -------------------------------------------------------
@@ -88,6 +89,7 @@ class Portefeuille:
             self.capital = float(etat.get("capital", self.capital_initial))
             self.positions = list(etat.get("positions", []))
             self.historique = list(etat.get("historique", []))
+            self.recharges = list(etat.get("recharges", []))
         except (OSError, ValueError):
             pass   # premier lancement ou fichier abime : elle repart saine
 
@@ -97,7 +99,8 @@ class Portefeuille:
             with open(self.chemin, "w", encoding="utf-8") as fichier:
                 json.dump({"capital": self.capital,
                            "positions": self.positions,
-                           "historique": self.historique[-200:]},
+                           "historique": self.historique[-200:],
+                           "recharges": self.recharges},
                           fichier, ensure_ascii=False, indent=2)
         except OSError:
             pass   # jamais fatale : elle continue avec son etat en memoire
@@ -183,6 +186,23 @@ class Portefeuille:
             return None, 0.0
         return (" ".join(confirmations), profit_total)
 
+    def recapitaliser(self) -> tuple:
+        """vif lui redonne de l'argent : on complete jusqu'a son
+        capital de depart (1 000 euros). Rend (montant recu, message)
+        ou (0.0, raison du refus). Ce n'est PAS un gain : c'est vif
+        qui recharge la machine, comme on rechargerait une cagnotte."""
+        if self.valeur_totale() >= self.capital_initial:
+            return 0.0, ("Sa fortune est encore au-dessus de ses "
+                         "1 000 euros : pas besoin de la recharger.")
+        manque = self.capital_initial - self.valeur_totale()
+        manque = round(manque, 2)
+        self.capital += manque
+        self.recharges.append(manque)
+        self._sauver()
+        return manque, (f"vif lui a redonne {_argent(manque)} : "
+                        f"sa fortune reprend {self.capital_initial:g} "
+                        "euros de carburant.")
+
     # ---- ce qu'elle raconte --------------------------------------------------
 
     def en_resume(self, prix=None) -> str:
@@ -210,4 +230,8 @@ class Portefeuille:
         gagnes = sum(t["profit"] for t in self.historique)
         lignes.append(f"- trades fermes : {len(self.historique)}, "
                       f"resultat cumule {fr(gagnes, '+.2f')} euros.")
+        if self.recharges:
+            total_recharges = sum(self.recharges)
+            lignes.append(f"- vif t'a redonne {fr(total_recharges)} euros "
+                          "au total pour continuer.")
         return "\n".join(lignes)

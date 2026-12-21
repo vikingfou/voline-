@@ -136,5 +136,37 @@ class TesterOrdresTrade(unittest.TestCase):
                               msg=phrase)
 
 
+class TesterRecapitalisation(unittest.TestCase):
+    """Le coup de pouce de vif : elle repart avec ses 1 000 euros."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.chemin = os.path.join(self.dossier.name, "pf.json")
+
+    def test_apres_une_grosse_perte_on_peut_la_recharger(self):
+        p = Portefeuille(self.chemin)
+        p.ouvrir("NSDQ100", 500.0, 100.0)
+        p.fermer(0, 20.0)          # une perte monumentale
+        self.assertLess(p.valeur_totale(), 1000.0)
+        montant, message = p.recapitaliser()
+        self.assertGreater(montant, 0.0)
+        self.assertAlmostEqual(p.valeur_totale(), 1000.0, places=2)
+        self.assertIn("redonne", message)
+        # elle se souvient du coup de pouce
+        p2 = Portefeuille(self.chemin)
+        self.assertEqual(len(p2.recharges), 1)
+        self.assertIn("redonne", p2.en_resume())
+
+    def test_pas_besoin_de_recharger_si_elle_gagne(self):
+        p = Portefeuille(self.chemin)
+        p.ouvrir("NSDQ100", 500.0, 100.0)
+        p.fermer(0, 200.0)         # un beau profit
+        montant, message = p.recapitaliser()
+        self.assertEqual(montant, 0.0)
+        self.assertIn("pas besoin", message)
+        self.assertEqual(p.recharges, [])
+
+
 if __name__ == "__main__":
     unittest.main()
