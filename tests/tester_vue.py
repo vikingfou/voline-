@@ -136,6 +136,29 @@ class TesterBranchementVue(unittest.TestCase):
 
 
 
+class TesterVariationTexte(unittest.TestCase):
+    """Le pourcentage qui s'affiche a cote du symbole dans la barre
+    d'etat (calcul sur TOUTES les bougies chargees, comme eToro)."""
+
+    def test_la_variation_hausse_avec_virgule_et_signe(self):
+        bougies = [dict(BOUGIES_HAUSSE[0], fermeture=100.0),
+                   dict(BOUGIES_HAUSSE[0], fermeture=100.45)]
+        self.assertEqual(vue.variation_texte(bougies), "+0,45 %")
+
+    def test_la_variation_baisse_garde_son_moins(self):
+        bougies = [dict(BOUGIES_BAISSE[0], fermeture=100.0),
+                   dict(BOUGIES_BAISSE[0], fermeture=98.8)]
+        self.assertEqual(vue.variation_texte(bougies), "-1,20 %")
+
+    def test_pas_assez_de_bougies_pas_de_pourcentage(self):
+        self.assertEqual(vue.variation_texte([]), "")
+        self.assertEqual(vue.variation_texte(BOUGIES_HAUSSE[:1]), "")
+
+    def test_fermetures_manquantes_pas_de_pourcentage(self):
+        bougies = [{"fermeture": None}, {"fermeture": 100.0}]
+        self.assertEqual(vue.variation_texte(bougies), "")
+
+
 class TesterVueAvecReglages(unittest.TestCase):
     REGLAGES = {
         "mm": {"actif": True, "periode": 50},

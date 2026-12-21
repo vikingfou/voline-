@@ -297,9 +297,20 @@ class Stella:
                 entree.bind("<Return>",
                             lambda event, n=nom: self.appliquer_parametres(n))
                 self.entrees_indicateurs[nom][parametre] = entree
-        tk.Label(volet, text="  Entree = enregistrer  ·  Echap = fermer  ",
+        # Entree marche partout dans le volet, meme hors d'un champ :
+        # on applique TOUTES les lignes d'un coup (le pave numerique
+        # aussi, avec sa touche Entree a lui).
+        volet.bind("<Return>", lambda event: self.appliquer_tous())
+        volet.bind("<KP_Enter>", lambda event: self.appliquer_tous())
+        pied = tk.Frame(volet, bg=COULEURS["panneau"])
+        pied.pack(fill="x", padx=8, pady=(2, 4))
+        tk.Button(pied, text="Appliquer \u2713", command=self.appliquer_tous,
+                  relief="flat", cursor="hand2", font=POLICE_PETITE,
+                  bg=COULEURS["violet"], fg="white",
+                  activebackground="#8957e5").pack(side="right")
+        tk.Label(pied, text="  Entree = enregistrer  ·  Echap = fermer  ",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
-                 bg=COULEURS["panneau"]).pack(anchor="w", pady=(2, 4))
+                 bg=COULEURS["panneau"]).pack(side="left")
         # Le volet s'ouvre juste sous son bouton.
         self.racine.update_idletasks()
         x = self.bouton_volet.winfo_rootx()
@@ -321,7 +332,14 @@ class Stella:
         self.boutons_indicateurs = {}
         self.entrees_indicateurs = {}
 
-    def appliquer_parametres(self, nom: str):
+    def appliquer_tous(self):
+        """Applique toutes les lignes du volet d'un coup (bouton
+        \u00ab Appliquer \u2713 \u00bb ou Entree n'importe ou dans le volet)."""
+        for nom in list(self.entrees_indicateurs):
+            self.appliquer_parametres(nom, silencieux=True)
+        self._etat_graphique(" \u00b7 indicateurs regles \u2713")
+
+    def appliquer_parametres(self, nom: str, silencieux: bool = False):
         """Les champs du volet : on lit les valeurs tapees a cote du
         nom et on les applique (Enter dans un champ, ou bouton)."""
         reglage = self.reglages_indicateurs.get(nom)
@@ -343,6 +361,9 @@ class Stella:
         self._marquer_indicateurs()
         # On rafraichit ce que VOLINE dira de ces parametres.
         self._rafraichir_champs_volet(nom)
+        if not silencieux:
+            self._etat_graphique(
+                f" \u00b7 {self.nom_indicateur(nom)} regle \u2713")
 
     def _rafraichir_champs_volet(self, nom: str):
         """Reaffiche les vraies valeurs dans les champs (apres un
@@ -372,14 +393,17 @@ class Stella:
 
     def _peindre_graphique(self):
         """Repeint le graphique avec les indicateurs actifs calcules
-        maison. Une erreur de calcul n'efface jamais les bougies."""
+        maison. Une erreur de calcul n'efface jamais les bougies, mais
+        elle ne reste plus silencieuse : le probleme s'affiche dans la
+        barre d'etat (c'est comme ca qu'on a perdu du temps a deviner)."""
         if not self._bougies:
             return
         try:
             calques = indicateurs.calques(self._bougies,
                                           self.reglages_indicateurs)
-        except Exception:
+        except Exception as erreur:
             calques = None
+            self._etat_graphique(f" \u00b7 indicateurs en erreur : {erreur}")
         self.graphique.afficher(self._bougies, calques)
 
     def nom_indicateur(self, nom: str) -> str:
@@ -509,8 +533,13 @@ class Stella:
 
     def _etat_graphique(self, suffixe: str = ""):
         symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        # La variation sur toutes les bougies chargees, comme la
+        # periode qu'eToro affiche : "+0,45 %" a cote du symbole.
+        from voline.bourse import vue
+        pourcent = vue.variation_texte(self._bougies)
+        morceau = f" \u00b7 {pourcent}" if pourcent else ""
         texte = (f"{symbole} \u00b7 {self.intervalle} \u00b7 "
-                 f"{len(self._bougies)} bougies{suffixe}")
+                 f"{len(self._bougies)} bougies{morceau}{suffixe}")
         self.etat_graphique.configure(text=texte)
 
     def _programmer_maj_graphique(self):

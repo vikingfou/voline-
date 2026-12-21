@@ -77,6 +77,11 @@ class TesterEtoro(unittest.TestCase):
     def test_reponse_vide_rend_liste_vide(self):
         self.assertEqual(etoro.lire_bougies("{}"), [])
         self.assertEqual(etoro.lire_bougies('{"candles": []}'), [])
+
+    def test_on_demande_assez_de_bougies_pour_naviguer(self):
+        """500 bougies chargees : vif peut faire defiler l'historique
+        au glisser sans devoir dezoomer d'abord (limite eToro : 1000)."""
+        self.assertEqual(etoro.NB_BOUGIES, 500)
         self.assertEqual(etoro.lire_bougies("pas du json"), [])
 
     def test_sans_cles_le_robinet_explique(self):

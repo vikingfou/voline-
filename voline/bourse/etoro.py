@@ -34,7 +34,11 @@ INTERVALES = {"1m": "OneMinute", "5m": "FiveMinutes",
               "10m": "TenMinutes", "15m": "FifteenMinutes",
               "1h": "OneHour", "4h": "FourHours",
               "1J": "OneDay", "1S": "OneWeek"}
-NB_BOUGIES = 200
+# 500 bougies : eToro accepte jusqu'a 1000 (limite confirmee), on en
+# prend la moitie pour rester leger en 4G, et surtout pour laisser de
+# la marge a faire defiler : vif peut naviguer dans son historique au
+# glisser, sans devoir d'abord dezoomer.
+NB_BOUGIES = 500
 
 # Les symboles Yahoo n'existent pas tels quels chez eToro : on traduit
 # les plus courants.

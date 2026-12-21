@@ -41,6 +41,21 @@ def _decimal(valeur: float) -> str:
     return _nombre(valeur)
 
 
+def variation_texte(bougies: list) -> str:
+    """La variation du symbole sur TOUTES les bougies chargees, du
+    debut a la fin (comme eToro l'affiche sur sa periode), prete pour
+    la barre d'etat : "+0,45 %" ou "-1,20 %", avec la virgule
+    francaise et le signe. Chaine vide si rien a comparer."""
+    if len(bougies) < 2:
+        return ""
+    ancien = bougies[0].get("fermeture")
+    recent = bougies[-1].get("fermeture")
+    if not ancien or not recent:
+        return ""
+    pourcent = (recent - ancien) / ancien * 100.0
+    return f"{pourcent:+.2f}".replace(".", ",") + " %"
+
+
 def lignes_indicateurs(bougies: list, reglages: dict,
                        prix=None) -> list:
     """Une ligne par indicateur ACTIF sur le graphique, avec ses
