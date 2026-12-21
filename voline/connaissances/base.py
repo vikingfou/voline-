@@ -21,7 +21,10 @@ class BaseConnaissances:
     def __init__(self, chemin: str):
         self.chemin = chemin
         os.makedirs(os.path.dirname(chemin) or ".", exist_ok=True)
-        self.connexion = sqlite3.connect(chemin)
+        # check_same_thread=False : le tchat de Stella tourne dans un
+        # fil a part, la base doit etre utilisable depuis les deux fils
+        # (une seule question a la fois, donc pas de collision).
+        self.connexion = sqlite3.connect(chemin, check_same_thread=False)
         self.connexion.row_factory = sqlite3.Row
         self.connexion.execute(
             """CREATE TABLE IF NOT EXISTS definitions (

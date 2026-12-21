@@ -45,7 +45,10 @@ class Lexique:
                 return None
             uri = "file:" + os.path.abspath(self.chemin).replace("\\", "/") \
                 + "?mode=ro"
-            self._connexion = sqlite3.connect(uri, uri=True)
+            # check_same_thread=False : lisible depuis le fil du tchat
+            # de Stella (lecture seule, aucun risque d'ecriture).
+            self._connexion = sqlite3.connect(uri, uri=True,
+                                              check_same_thread=False)
         return self._connexion
 
     def definition_de(self, mot: str):

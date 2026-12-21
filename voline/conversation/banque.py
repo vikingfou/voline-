@@ -42,7 +42,12 @@ class BanqueDiscussions:
                 return None
             uri = ("file:" + os.path.abspath(self.chemin).replace("\\", "/")
                    + "?mode=ro")
-            self._connexion = sqlite3.connect(uri, uri=True)
+            # check_same_thread=False : la banque peut etre lue depuis
+            # le fil du tchat de Stella (et pas seulement du fil
+            # principal). Une seule question a la fois, donc pas de
+            # collision d'ecriture.
+            self._connexion = sqlite3.connect(uri, uri=True,
+                                              check_same_thread=False)
         return self._connexion
 
     def nombre_discussions(self) -> int:

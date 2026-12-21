@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -185,6 +186,39 @@ class TesterEnchainements(unittest.TestCase):
         # écrit sans accents : elle retrouve quand même la connaissance
         reponse = self.discussion.traiter("c'est quoi un felin ?")
         self.assertIn("animal qui chasse", reponse)
+
+
+class TesterFilsMultiples(unittest.TestCase):
+    """Stella fait parler VOLINE depuis un fil a part (pour ne pas
+    geler la fenetre). Les bases SQLite, elles, sont creees dans le
+    fil principal : elles doivent accepter les deux fils."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        # Creee dans LE FIL PRINCIPAL, comme dans stella.py.
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier.name, "bases"),
+            dossier_donnees=os.path.join(self.dossier.name, "data"))
+
+    def test_parler_depuis_un_autre_fil(self):
+        erreurs = []
+        reponses = []
+
+        def travail():
+            try:
+                reponses.append(self.discussion.traiter("salut"))
+                # question qui passe par vocabulaire et connaissances
+                reponses.append(self.discussion.traiter("le chat dort"))
+            except Exception as erreur:  # le bugSQLite de Stella
+                erreurs.append(erreur)
+
+        fil = threading.Thread(target=travail)
+        fil.start()
+        fil.join(30)
+        self.assertEqual(erreurs, [])
+        self.assertEqual(len(reponses), 2)
+        self.assertTrue(reponses[0])
 
 
 if __name__ == "__main__":
