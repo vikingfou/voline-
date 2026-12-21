@@ -183,11 +183,9 @@ class Stella:
     # ---- zone tchat (des maintenant branchee au cerveau) ---------------------
 
     def _construire_tchat(self, cadre):
-        cadre.rowconfigure(0, weight=1)
-        cadre.columnconfigure(0, weight=1)
-
+        # pack ici, car le titre du panneau est deja place avec pack.
         boite = tk.Frame(cadre, bg=COULEURS["panneau"])
-        boite.grid(row=0, column=0, sticky="nsew", padx=10, pady=(0, 8))
+        boite.pack(fill="both", expand=True, padx=10, pady=(0, 8))
         boite.rowconfigure(0, weight=1)
         boite.columnconfigure(0, weight=1)
         barre = tk.Scrollbar(boite)
@@ -205,21 +203,20 @@ class Stella:
             self.messages.tag_configure(role, foreground=couleur)
 
         bas = tk.Frame(cadre, bg=COULEURS["panneau"])
-        bas.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 10))
+        bas.pack(fill="x", padx=10, pady=(0, 10))
         bas.columnconfigure(0, weight=1)
         self.champ = tk.Entry(
             bas, bg=COULEURS["saisie"], fg=COULEURS["texte"], font=POLICE,
             insertbackground=COULEURS["texte"], relief="flat",
             highlightthickness=1, highlightbackground=COULEURS["bordure"])
-        self.champ.grid(row=0, column=0, sticky="ew", ipady=7)
+        self.champ.pack(side="left", fill="x", expand=True, ipady=7)
         self.champ.bind("<Return>", self.envoyer)
         self.champ.focus()
         tk.Button(bas, text="\u27a4", command=self.envoyer,
                   bg=COULEURS["violet"], fg="white",
                   font=("Segoe UI", 11, "bold"), relief="flat",
                   padx=12, cursor="hand2",
-                  activebackground="#8957e5").grid(row=0, column=1,
-                                                   padx=(8, 0))
+                  activebackground="#8957e5").pack(side="right", padx=(8, 0))
 
     # ---- affichage et echanges ----------------------------------------------
 
