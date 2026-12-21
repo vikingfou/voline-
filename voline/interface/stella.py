@@ -205,17 +205,24 @@ class Stella:
                           bougies, erreur_texte)
 
     def _bougies_de_la_source(self, symbole: str, intervalle: str):
-        """D'abord cTrader (prix du broker, en direct) si vif a range
-        ses cles dans config.json ; sinon, ou si cTrader bronche,
-        Yahoo Finance prend le relais."""
+        """La chaine de secours de Stella : d'abord eToro (les prix
+        d'eToro, si vif a range ses cles), puis cTrader (les prix du
+        broker), enfin Yahoo (sans cle, sans compte)."""
         erreurs = []
         try:
+            from voline.bourse import etoro
+            config = self._config_graphique()
+            if etoro.est_configure(config):
+                try:
+                    return etoro.telecharger_chandeliers(
+                        symbole, intervalle, config)
+                except Exception as erreur:
+                    erreurs.append(f"eToro : {erreur}")
+        except ImportError:
+            pass
+        try:
             from voline.bourse import cctrader
-            config = self.discussion.config if hasattr(
-                self.discussion, "config") else None
-            if config is None:
-                from voline.configuration import charger_config
-                config = charger_config()
+            config = self._config_graphique()
             if cctrader.est_configure(config):
                 try:
                     return cctrader.telecharger_chandeliers(
@@ -230,6 +237,12 @@ class Stella:
         except Exception as erreur:
             erreurs.append(f"Yahoo : {erreur}")
             raise RuntimeError("\n".join(erreurs)) from erreur
+
+    def _config_graphique(self):
+        if hasattr(self.discussion, "config"):
+            return self.discussion.config
+        from voline.configuration import charger_config
+        return charger_config()
 
     def _afficher_bougies(self, symbole: str, intervalle: str,
                           bougies, erreur_texte):

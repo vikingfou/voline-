@@ -11,5 +11,7 @@
   "ctrader_client_id": "",
   "ctrader_client_secret": "",
   "ctrader_redirect_uri": "http://localhost:8899",
-  "ctrader_compte": "demo"
+  "ctrader_compte": "demo",
+  "etoro_api_key": "",
+  "etoro_user_key": ""
 }

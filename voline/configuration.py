@@ -34,6 +34,12 @@ DEFAUTS = {
     "gpu": -1,
     # 0 = laisse llama.cpp choisir (autant de fils que de coeurs).
     "threads": 0,
+    # ---- eToro (prix en direct pour le graphique) ----------------------
+    # Les deux cles a generer sur www.etoro.com, dans
+    # Settings > Trading > API Key Management (Read suffit pour le
+    # graphique). Laisse vides pour passer a cTrader puis Yahoo.
+    "etoro_api_key": "",
+    "etoro_user_key": "",
     # ---- cTrader (prix du broker en direct pour le graphique) ----------
     # Les cles de ton application https://openapi.ctrader.com/apps.
     # Laisse vides pour rester sur Yahoo Finance (sans cle, sans compte).
