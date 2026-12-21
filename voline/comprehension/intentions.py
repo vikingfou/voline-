@@ -17,6 +17,21 @@ DETERMINEURS = {
     "ce", "cet", "cette", "ces", "au", "aux",
 }
 
+# Une annonce de question, SANS contenu derriere (« dis moi »,
+# « j'ai une question », « écoute ») : vif prepare sa phrase, inutile
+# d'aller chercher le cerveau, on repond simplement « je t'ecoute ».
+# Des qu'il y a un sujet derriere (« j'ai une question sur le RSI »),
+# ce n'est PAS une annonce : la phrase suit son chemin normal.
+_MORCEAUX_ANNONCE = (r"(?:dis[ -]?moi|dit[ -]?moi|[eé]coute(?: moi)?|"
+                     r"j'? ?ai une (?:question|demande)|"
+                     r"(?:une|ma|petite) question|je te pose une question|"
+                     r"attends|t'?es la|tu es la|allo)")
+MOTIFS_ANNONCE = re.compile(
+    # une salutation peut trainer devant (« salut dis moi ») : elle ne
+    # compte pas, la phrase reste une annonce vide.
+    rf"^(?:(?:salut|bonjour|bonsoir|hey|coucou|hello|yo)\s+)?"
+    rf"{_MORCEAUX_ANNONCE}(?:\s+{_MORCEAUX_ANNONCE})*$")
+
 MOTIFS_SALUTATION = re.compile(
     r"^(salut|bonjour|bonsoir|hey|coucou|hello|yo)\b")
 MOTIFS_ETAT = re.compile(
@@ -71,6 +86,12 @@ def intention(phrase: str) -> dict:
 
     if not p:
         return {"type": "vide"}
+
+    # « dis moi j'ai une question » : une annonce vide de contenu, on
+    # repond qu'on ecoute (avant tout le reste, meme avant salutation,
+    # car « salut dis moi » n'attend pas une reponse de politesse).
+    if MOTIFS_ANNONCE.match(p):
+        return {"type": "annonce"}
 
     if MOTIFS_SALUTATION.match(p):
         return {"type": "salutation"}

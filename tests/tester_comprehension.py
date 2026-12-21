@@ -24,6 +24,24 @@ class TestIntentions(unittest.TestCase):
         self.assertEqual(intention("bonjour")["type"], "salutation")
         self.assertEqual(intention("hey")["type"], "salutation")
 
+    def test_annonces_de_question_sans_contenu(self):
+        # « dis moi j'ai une question » (cas reel de vif, avec la
+        # faute de frappe) annonce une question : on ecoute, c'est tout.
+        for phrase in ("j'ai une question", "j ai une question",
+                       "dit moi j'ai une question", "dis moi",
+                       "dis-moi", "ecoute moi", "écoute",
+                       "je te pose une question", "attends",
+                       "salut dis moi"):
+            self.assertEqual(intention(phrase)["type"], "annonce",
+                             msg=phrase)
+
+    def test_une_annonce_avec_sujet_n_est_pas_une_annonce(self):
+        # La il y a du contenu : la phrase suit son chemin normal.
+        self.assertNotEqual(intention("j'ai une question sur le RSI")["type"],
+                            "annonce")
+        self.assertNotEqual(intention("dis moi combien fait 2 plus 2")["type"],
+                            "annonce")
+
     def test_etat(self):
         self.assertEqual(intention("comment ça va ?")["type"], "etat")
         self.assertEqual(intention("ça va ?")["type"], "etat")

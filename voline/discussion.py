@@ -192,6 +192,9 @@ class Discussion:
         else:
             reponses = {
                 "vide": "Je t'écoute.",
+                # « dis moi », « j'ai une question » : vif prépare sa
+                # phrase, pas la peine de réveiller le cerveau.
+                "annonce": "Vas-y, je t'écoute 😊",
                 "salutation": self._repondre_salutation,
                 "etat": self._repondre_etat,
                 "etat_utilisateur": self._repondre_etat_utilisateur,
