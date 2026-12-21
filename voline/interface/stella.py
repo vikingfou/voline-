@@ -15,7 +15,6 @@ et fenetre.py : un seul esprit, plusieurs visages.
 import threading
 import tkinter as tk
 
-from voline.bourse import donnees as donnees_bourse
 from voline.bourse.graphique import GraphiqueChandeliers
 from voline.generation import phraseur
 
@@ -39,9 +38,10 @@ POLICE_PANNEAU = ("Segoe UI", 10, "bold")
 LARGEUR_COLONNE_DROITE = 340
 
 SYMBOLE_DEFAUT = "^NDX"          # le NASDAQ, comme demande par vif
-INTERVALLES = ("15m", "1h", "4h", "1J")
+INTERVALLES = ("1m", "5m", "10m", "15m", "1h", "4h", "1J", "1S")
 INTERVALLE_DEFAUT = "15m"
-DELAI_MAJ_MS = 60_000            # le graphique se rafraichit tout seul
+DELAI_MAJ_MS = 30_000            # le graphique se rafraichit tout seul,
+                                 # en continu, sans bouton (decide par vif)
 
 
 class Stella:
@@ -152,11 +152,8 @@ class Stella:
             barre, text="", font=POLICE_PETITE,
             fg=COULEURS["sombre"], bg=COULEURS["panneau"])
         self.etat_graphique.pack(side="right", padx=(0, 8))
-
-        tk.Button(barre, text="\u27f3 Actualiser", relief="flat",
-                  cursor="hand2", font=POLICE_PETITE, padx=8,
-                  bg=COULEURS["panneau_clair"], fg=COULEURS["texte"],
-                  command=self.charger_graphique).pack(side="right")
+        # Pas de bouton Actualiser : le graphique se rafraichit tout
+        # seul, en continu (DELAI_MAJ_MS), comme demande par vif.
 
         # Le canevas peint par notre peintre fait main.
         self.graphique = GraphiqueChandeliers(self.cadre_graphique, COULEURS)
@@ -183,7 +180,7 @@ class Stella:
         self.charger_graphique()
 
     def charger_graphique(self):
-        """Demande les bougies a Yahoo, dans un fil a part pour ne pas
+        """Demande les bougies a eToro, dans un fil a part pour ne pas
         geler la fenetre pendant le telechargement (connexion 4G)."""
         if self._chargement_graphique:
             return
@@ -205,38 +202,15 @@ class Stella:
                           bougies, erreur_texte)
 
     def _bougies_de_la_source(self, symbole: str, intervalle: str):
-        """La chaine de secours de Stella : d'abord eToro (les prix
-        d'eToro, si vif a range ses cles), puis cTrader (les prix du
-        broker), enfin Yahoo (sans cle, sans compte)."""
-        erreurs = []
-        try:
-            from voline.bourse import etoro
-            config = self._config_graphique()
-            if etoro.est_configure(config):
-                try:
-                    return etoro.telecharger_chandeliers(
-                        symbole, intervalle, config)
-                except Exception as erreur:
-                    erreurs.append(f"eToro : {erreur}")
-        except ImportError:
-            pass
-        try:
-            from voline.bourse import cctrader
-            config = self._config_graphique()
-            if cctrader.est_configure(config):
-                try:
-                    return cctrader.telecharger_chandeliers(
-                        symbole, intervalle, config)
-                except Exception as erreur:
-                    erreurs.append(f"cTrader : {erreur}")
-        except ImportError:
-            pass
-        try:
-            return donnees_bourse.telecharger_chandeliers(symbole,
-                                                          intervalle)
-        except Exception as erreur:
-            erreurs.append(f"Yahoo : {erreur}")
-            raise RuntimeError("\n".join(erreurs)) from erreur
+        """La source des prix de Stella : eToro, et uniquement eToro.
+        C'est la ou vif trade, c'est la seule robinetterie conservee."""
+        from voline.bourse import etoro
+        config = self._config_graphique()
+        if not etoro.est_configure(config):
+            raise RuntimeError(
+                "eToro n'est pas configure : ajoute etoro_api_key et "
+                "etoro_user_key dans config.json.")
+        return etoro.telecharger_chandeliers(symbole, intervalle, config)
 
     def _config_graphique(self):
         if hasattr(self.discussion, "config"):
@@ -256,7 +230,7 @@ class Stella:
             self.etat_graphique.configure(text="echec")
             self.graphique.message(
                 f"Impossible de charger {symbole} :\n{erreur_texte}\n\n"
-                "Le graphique ressayera tout seul dans une minute.")
+                "Le graphique ressayera tout seul dans 30 secondes.")
         else:
             self.etat_graphique.configure(
                 text=f"{symbole} \u00b7 {intervalle} \u00b7 "

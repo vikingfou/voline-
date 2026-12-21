@@ -8,10 +8,6 @@
   "nb_echanges_memoire": 8,
   "gpu": -1,
   "threads": 0,
-  "ctrader_client_id": "",
-  "ctrader_client_secret": "",
-  "ctrader_redirect_uri": "http://localhost:8899",
-  "ctrader_compte": "demo",
   "etoro_api_key": "",
   "etoro_user_key": ""
 }

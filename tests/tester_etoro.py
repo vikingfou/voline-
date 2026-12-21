@@ -37,10 +37,15 @@ class TesterEtoro(unittest.TestCase):
         self.assertFalse(etoro.est_configure({"etoro_api_key": "x"}))
         self.assertTrue(etoro.est_configure(CONFIG_AVEC_CLES))
 
-    def test_les_intervalles_couvrant_les_quatre_timeframes(self):
-        for nom in ("15m", "1h", "4h", "1J"):
+    def test_les_intervalles_couvrant_les_huit_timeframes(self):
+        for nom in ("1m", "5m", "10m", "15m", "1h", "4h", "1J", "1S"):
             self.assertIn(nom, etoro.INTERVALES)
+        self.assertEqual(etoro.INTERVALES["1m"], "OneMinute")
+        self.assertEqual(etoro.INTERVALES["5m"], "FiveMinutes")
+        self.assertEqual(etoro.INTERVALES["10m"], "TenMinutes")
         self.assertEqual(etoro.INTERVALES["4h"], "FourHours")
+        self.assertEqual(etoro.INTERVALES["1J"], "OneDay")
+        self.assertEqual(etoro.INTERVALES["1S"], "OneWeek")
 
     def test_trouver_l_identifiant_dans_la_recherche(self):
         self.assertEqual(

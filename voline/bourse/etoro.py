@@ -11,9 +11,10 @@ Ce qu'il faut avant que ce robinet coule :
       "etoro_user_key" : la cle personnelle (x-user-key) ;
   - rien d'autre : ni paquet, ni installation.
 
-Chaque demande porte un identifiant unique (x-request-id). Yahoo
-reste en dernier secours, et cTrader entre les deux : la chaine de
-secours de Stella est etoro -> cTrader -> Yahoo.
+Chaque demande porte un identifiant unique (x-request-id).
+
+eToro est LA source des prix de VOLINE : c'est la seule, et c'est
+volontaire (decide avec vif, il trade chez eux).
 """
 
 import json
@@ -27,10 +28,12 @@ from voline import configuration
 
 BASE = "https://public-api.etoro.com"
 
-# Les intervalles de vif, traduits dans les noms d'eToro. Bonus : le
-# 4h existe nativement.
-INTERVALES = {"15m": "FifteenMinutes", "1h": "OneHour",
-              "4h": "FourHours", "1J": "OneDay"}
+# Les intervalles de vif, traduits dans les noms d'eToro. Tous les
+# huit existent nativement chez eToro, du 1m a la semaine.
+INTERVALES = {"1m": "OneMinute", "5m": "FiveMinutes",
+              "10m": "TenMinutes", "15m": "FifteenMinutes",
+              "1h": "OneHour", "4h": "FourHours",
+              "1J": "OneDay", "1S": "OneWeek"}
 NB_BOUGIES = 200
 
 # Les symboles Yahoo n'existent pas tels quels chez eToro : on traduit

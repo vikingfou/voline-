@@ -36,20 +36,11 @@ DEFAUTS = {
     "threads": 0,
     # ---- eToro (prix en direct pour le graphique) ----------------------
     # Les deux cles a generer sur www.etoro.com, dans
-    # Settings > Trading > API Key Management (Read suffit pour le
-    # graphique). Laisse vides pour passer a cTrader puis Yahoo.
+    # Settings > Trading > API Key Management (permission Read sur
+    # l'environnement Demo suffit). C'est LA source des prix de
+    # VOLINE, decide avec vif : il trade chez eux.
     "etoro_api_key": "",
     "etoro_user_key": "",
-    # ---- cTrader (prix du broker en direct pour le graphique) ----------
-    # Les cles de ton application https://openapi.ctrader.com/apps.
-    # Laisse vides pour rester sur Yahoo Finance (sans cle, sans compte).
-    "ctrader_client_id": "",
-    "ctrader_client_secret": "",
-    # L'URL de redirection DECLAREE dans ton application cTrader
-    # (sans slash final, ex : http://localhost:8899).
-    "ctrader_redirect_uri": "http://localhost:8899",
-    # "demo" ou "reel" : le type de compte utilise pour lire les prix.
-    "ctrader_compte": "demo",
 }
 
 
