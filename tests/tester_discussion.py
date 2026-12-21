@@ -282,7 +282,7 @@ class TesterActionIndicateurs(unittest.TestCase):
         self.assertIn("C'est fait", reponse)   # la main a bien suivi
 
 
-class TesterRappelIdentite(unittest.TestCase):
+class TesterRapelIdentite(unittest.TestCase):
     """Le petit rapel glisse dans CHAQUE message au cerveau : un
     petit GGUF oublie le bloc systeme, alors on lui redit qui il est."""
 
@@ -308,6 +308,7 @@ class TesterRappelIdentite(unittest.TestCase):
         texte = self.textes_recus[0]
         self.assertIn("tu es Voline", texte)
         self.assertIn("vif qui te parle a TOI", texte)
+        self.assertIn("1 000 euros", texte)
         self.assertIn("jamais de pave", texte)
 
     def test_avec_vue_le_rapel_s_ajoute_a_la_question_de_vif(self):
@@ -317,6 +318,23 @@ class TesterRappelIdentite(unittest.TestCase):
         self.assertIn("Question de vif : bonjour", texte)
         self.assertIn("tu es Voline", texte)
         self.assertIn("NSDQ100", texte)
+
+
+class TesterHistoriqueRaccourci(unittest.TestCase):
+    """L'historique part au cerveau raccourci : un petit GGUF imite
+    le style de ce qu'il lit, et les vieux pavés le poussent a bavard."""
+
+    def test_les_anciens_paves_sont_coupe(self):
+        echanges = [
+            {"role": "voline", "contenu": "bla " * 200},
+            {"role": "utilisateur", "contenu": "salut"},
+        ]
+        racourci = Discussion._racourcir_historique(echanges)
+        self.assertTrue(racourci[0]["contenu"].endswith("..."))
+        self.assertLessEqual(len(racourci[0]["contenu"]), 244)
+        self.assertEqual(racourci[1]["contenu"], "salut")
+        # la liste d'origine n'est pas modifiee
+        self.assertGreater(len(echanges[0]["contenu"]), 244)
 
 
 if __name__ == "__main__":

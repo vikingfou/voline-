@@ -78,6 +78,22 @@ class Discussion:
 
     # ---- cerveau GGUF -------------------------------------------------------
 
+    @staticmethod
+    def _racourcir_historique(echanges: list, taille: int = 240) -> list:
+        """Les anciens echanges partis au cerveau, racourcis. Deux
+        raisons : un petit GGUF imite le style de ce qu'il lit (des
+        pavés dans l'historique = des pavés en reponse), et l'historique
+        bouffe son contexte. Fonction pure."""
+        raccourci = []
+        for echange in echanges:
+            copie = dict(echange)
+            contenu = copie.get("contenu", copie.get("texte", ""))
+            if len(contenu) > taille:
+                contenu = contenu[:taille].rstrip() + "..."
+                copie["contenu"] = contenu
+            raccourci.append(copie)
+        return raccourci
+
     def _demander_cerveau(self, texte: str) -> str:
         """Pose la question au cerveau GGUF, avec les derniers échanges
         en mémoire pour qu'il suive la conversation."""
@@ -86,6 +102,7 @@ class Discussion:
         # on la retire pour ne pas la donner deux fois.
         if historique and historique[-1].get("contenu", "").strip() == texte.strip():
             historique = historique[:-1]
+        historique = self._racourcir_historique(historique)
         contexte = self.carnet.en_resume()
         # La vue du marche part DANS le message de la question, pas
         # dans le gros bloc systeme : un petit cerveau GGUF lit bien
@@ -99,11 +116,15 @@ class Discussion:
                 "[Vif ne voit pas ce bloc : lui, il voit juste sa question.]\n"
                 f"Question de vif : {texte}")
         # Un petit cerveau GGUF oublie le gros bloc systeme : on lui
-        # rapelle qui il est dans CHAQUE message, vue ou pas vue.
+        # rapelle l'essentiel dans CHAQUE message, vue ou pas vue. Les
+        # trois faits vitaux : qui il est, ce qu'il possede, comment
+        # il parle.
         texte_envoye += (
             "\n[Rappel : tu es Voline, c'est vif qui te parle a TOI. "
-            "Reponds en une ou deux phrases simples, jamais de pave, "
-            "pas de titres, pas de listes, pas de gras.]")
+            "Tu as deja TON portefeuille virtuel : 1 000 euros en "
+            "papier, a toi de le gerer. Reponds en UNE phrase, deux "
+            "au maximum, jamais de pave, pas de titres, pas de "
+            "listes, pas de gras.]")
         try:
             reponse = self.cerveau.generer(texte_envoye,
                                            historique=historique,
