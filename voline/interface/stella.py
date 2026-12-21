@@ -223,7 +223,6 @@ class Stella:
         self._derniere_decision = 0.0
         self._cooldown_trade = 0.0   # pas deux trades a la seconde
         self._gestion_en_cours = False   # son cerveau deliberait-il ?
-        self._dernier_prix_temps = 0.0   # quand le flux a parle la derniere fois
 
     def _marquer_intervalle(self):
         """Le timeframe choisi en violet, les autres discrets."""
@@ -604,7 +603,6 @@ class Stella:
             return
         self._bougies = etoro_flux.faire_vivre(self._bougies, prix)
         self._dernier_prix_vivant = prix["dernier"]
-        self._dernier_prix_temps = time.monotonic()
         maintenant = time.monotonic()
         if maintenant - self._derniere_peinture < 0.3:
             return
@@ -717,15 +715,6 @@ class Stella:
         if not liste.size():
             liste.insert("end", "(pas encore de trade)")
 
-    def marche_ouvert(self, marge: float = 180.0) -> bool:
-        """Vrai si le tuyau temps reel a livre un prix recemment : un
-        marche vivant. S'il n'a jamais parle (flux indisponible), on
-        ne peut pas juger : on dit ouvert (on ne prive pas VOLINE de
-        trader faute d'information)."""
-        if self._dernier_prix_temps <= 0.0:
-            return True
-        return time.monotonic() - self._dernier_prix_temps < marge
-
     def recapitaliser(self):
         """Le clic de vif : elle repart avec ses 1 000 euros. Elle le
         sait (le message passe dans le tchat), et son porte-monnaie se
@@ -761,11 +750,6 @@ class Stella:
         try:
             briefing = (self._vue_marche() + "\n"
                         + "\n".join(vue.lectures_indicateurs(self._bougies)))
-            if not self.marche_ouvert():
-                briefing += ("\n- ATTENTION : le marche est FERME en ce "
-                             "moment (hors seance ou week-end), les prix "
-                             "n'avancent pas. Une gerante n'ouvre pas de "
-                             "position la nuit : elle attend l'ouverture.")
             phrase = self.discussion.consulter_gestion(briefing)
         except Exception:
             phrase = ""
@@ -787,9 +771,6 @@ class Stella:
             or (self._bougies[-1].get("fermeture") if self._bougies else None)
         heure = self._bougies[-1].get("heure", "") if self._bougies else ""
         if ordre["action"] == "ouvrir":
-            if not self.marche_ouvert():
-                return   # marche ferme : ouvrir sur des prix dormants
-                         # ne veut rien dire, elle redelibera a l'ouverture
             confirmation, _ = self.portefeuille.ouvrir(
                 symbole, float(ordre.get("montant") or 0.0), prix, heure)
         else:
