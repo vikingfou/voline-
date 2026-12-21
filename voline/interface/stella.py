@@ -15,6 +15,8 @@ et fenetre.py : un seul esprit, plusieurs visages.
 import threading
 import tkinter as tk
 
+from voline.bourse import donnees as donnees_bourse
+from voline.bourse.graphique import GraphiqueChandeliers
 from voline.generation import phraseur
 
 COULEURS = {
@@ -35,6 +37,11 @@ POLICE_PETITE = ("Segoe UI", 8)
 POLICE_PANNEAU = ("Segoe UI", 10, "bold")
 
 LARGEUR_COLONNE_DROITE = 340
+
+SYMBOLE_DEFAUT = "^NDX"          # le NASDAQ, comme demande par vif
+INTERVALLES = ("15m", "1h", "4h", "1J")
+INTERVALLE_DEFAUT = "15m"
+DELAI_MAJ_MS = 60_000            # le graphique se rafraichit tout seul
 
 
 class Stella:
@@ -85,7 +92,7 @@ class Stella:
 
         self.cadre_graphique = self._panneau(gauche, "Graphique en direct")
         self.cadre_graphique.grid(row=0, column=0, sticky="nsew")
-        self._dessiner_graphique_vide()
+        self._construire_graphique()
 
         cadre_capital = self._panneau(
             gauche, "\U0001f49c Capital virtuel de VOLINE")
@@ -116,30 +123,118 @@ class Stella:
                  anchor="w").pack(fill="x", padx=10, pady=(6, 2))
         return cadre
 
-    # ---- zone graphique (etape 2 : vraies bougies) --------------------------
+    # ---- zone graphique (etape 2 : vraies bougies en direct) ----------------
 
-    def _dessiner_graphique_vide(self):
-        canevas = tk.Canvas(self.cadre_graphique, bg=COULEURS["panneau"],
-                            highlightthickness=0)
-        canevas.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        self.canevas_graphique = canevas
-        canevas.bind("<Configure>", self._redessiner_placeholder)
+    def _construire_graphique(self):
+        # La barre d'outils : symbole, timeframes, actualisation.
+        barre = tk.Frame(self.cadre_graphique, bg=COULEURS["panneau"])
+        barre.pack(fill="x", padx=10, pady=(0, 6))
 
-    def _redessiner_placeholder(self, event=None):
-        canevas = self.canevas_graphique
-        canevas.delete("all")
-        largeur = canevas.winfo_width() or 800
-        hauteur = canevas.winfo_height() or 400
-        # Une grille discrete, pour deja sentir la plateforme de trading.
-        for x in range(0, largeur, 80):
-            canevas.create_line(x, 0, x, hauteur, fill=COULEURS["bordure"])
-        for y in range(0, hauteur, 60):
-            canevas.create_line(0, y, largeur, y, fill=COULEURS["bordure"])
-        canevas.create_text(largeur // 2, hauteur // 2,
-                            text="Graphique en chandeliers \u2014 \u00e9tape 2\n"
-                                 "bougies vertes et rouges, en direct",
-                            fill=COULEURS["sombre"], font=POLICE,
-                            justify="center")
+        self.champ_symbole = tk.Entry(
+            barre, width=9, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+            font=POLICE, insertbackground=COULEURS["texte"], relief="flat",
+            highlightthickness=1, highlightbackground=COULEURS["bordure"])
+        self.champ_symbole.insert(0, SYMBOLE_DEFAUT)
+        self.champ_symbole.pack(side="left")
+        self.champ_symbole.bind("<Return>",
+                                lambda event: self.charger_graphique())
+
+        self.boutons_intervalle = {}
+        for nom in INTERVALLES:
+            bouton = tk.Button(
+                barre, text=nom, relief="flat", cursor="hand2",
+                font=POLICE_PETITE, padx=6,
+                command=lambda n=nom: self.choisir_intervalle(n))
+            bouton.pack(side="left", padx=(6, 0))
+            self.boutons_intervalle[nom] = bouton
+
+        self.etat_graphique = tk.Label(
+            barre, text="", font=POLICE_PETITE,
+            fg=COULEURS["sombre"], bg=COULEURS["panneau"])
+        self.etat_graphique.pack(side="right", padx=(0, 8))
+
+        tk.Button(barre, text="\u27f3 Actualiser", relief="flat",
+                  cursor="hand2", font=POLICE_PETITE, padx=8,
+                  bg=COULEURS["panneau_clair"], fg=COULEURS["texte"],
+                  command=self.charger_graphique).pack(side="right")
+
+        # Le canevas peint par notre peintre fait main.
+        self.graphique = GraphiqueChandeliers(self.cadre_graphique, COULEURS)
+        self.graphique.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+
+        self.intervalle = INTERVALLE_DEFAUT
+        self._marquer_intervalle()
+        self._chargement_graphique = False
+        self._maj_auto = None
+
+    def _marquer_intervalle(self):
+        """Le timeframe choisi en violet, les autres discrets."""
+        for nom, bouton in self.boutons_intervalle.items():
+            actif = nom == self.intervalle
+            bouton.configure(
+                bg=COULEURS["violet"] if actif else COULEURS["panneau_clair"],
+                fg="white" if actif else COULEURS["sombre"])
+
+    def choisir_intervalle(self, nom: str):
+        if nom not in INTERVALLES:
+            return
+        self.intervalle = nom
+        self._marquer_intervalle()
+        self.charger_graphique()
+
+    def charger_graphique(self):
+        """Demande les bougies a Yahoo, dans un fil a part pour ne pas
+        geler la fenetre pendant le telechargement (connexion 4G)."""
+        if self._chargement_graphique:
+            return
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        intervalle = self.intervalle
+        self._chargement_graphique = True
+        self.etat_graphique.configure(text="chargement...")
+        threading.Thread(target=self._telecharger_graphique,
+                         args=(symbole, intervalle), daemon=True).start()
+
+    def _telecharger_graphique(self, symbole: str, intervalle: str):
+        try:
+            bougies = donnees_bourse.telecharger_chandeliers(symbole,
+                                                             intervalle)
+        except Exception as erreur:
+            bougies, erreur_texte = None, str(erreur)
+        else:
+            erreur_texte = None
+        self.racine.after(0, self._afficher_bougies, symbole, intervalle,
+                          bougies, erreur_texte)
+
+    def _afficher_bougies(self, symbole: str, intervalle: str,
+                          bougies, erreur_texte):
+        # La demande peut etre perimee si vif a change de symbole entre
+        # temps : dans ce cas on ignore la reponse.
+        self._chargement_graphique = False
+        if (symbole != self.champ_symbole.get().strip().upper()
+                or intervalle != self.intervalle):
+            return
+        if erreur_texte:
+            self.etat_graphique.configure(text="echec")
+            self.graphique.message(
+                f"Impossible de charger {symbole} :\n{erreur_texte}\n\n"
+                "Le graphique ressayera tout seul dans une minute.")
+        else:
+            self.etat_graphique.configure(
+                text=f"{symbole} \u00b7 {intervalle} \u00b7 "
+                     f"{len(bougies)} bougies")
+            self.graphique.afficher(bougies)
+        self._programmer_maj_graphique()
+
+    def _programmer_maj_graphique(self):
+        """Un seul rafraichissement automatique a la fois : on annule
+        l'ancien rendez-vous avant d'en prendre un nouveau."""
+        if self._maj_auto is not None:
+            try:
+                self.racine.after_cancel(self._maj_auto)
+            except Exception:
+                pass
+        self._maj_auto = self.racine.after(DELAI_MAJ_MS,
+                                           self.charger_graphique)
 
     # ---- zone capital virtuel (etape 4 : ses positions) ----------------------
 
@@ -274,6 +369,7 @@ class Stella:
 
     def ouvrir(self):
         self.saluer()
+        self.charger_graphique()
         self.racine.mainloop()
 
     def quitter(self):
