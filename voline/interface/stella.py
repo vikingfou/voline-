@@ -13,8 +13,10 @@ et fenetre.py : un seul esprit, plusieurs visages.
 """
 
 import threading
+import time
 import tkinter as tk
 
+from voline.bourse import etoro_flux
 from voline.bourse.graphique import GraphiqueChandeliers
 from voline.generation import phraseur
 
@@ -163,6 +165,13 @@ class Stella:
         self._marquer_intervalle()
         self._chargement_graphique = False
         self._maj_auto = None
+        # Le flux temps reel d'eToro (WebSocket) et son etat.
+        self._flux = None
+        self._flux_arret = None
+        self._flux_cle = None          # (symbole, intervalle) du flux
+        self._identifiants = {}        # symbole -> instrumentId eToro
+        self._bougies = []
+        self._derniere_peinture = 0.0
 
     def _marquer_intervalle(self):
         """Le timeframe choisi en violet, les autres discrets."""
@@ -194,12 +203,25 @@ class Stella:
     def _telecharger_graphique(self, symbole: str, intervalle: str):
         try:
             bougies = self._bougies_de_la_source(symbole, intervalle)
+            identifiant = self._identifiant_flux(symbole)
         except Exception as erreur:
-            bougies, erreur_texte = None, str(erreur)
+            bougies, erreur_texte, identifiant = None, str(erreur), None
         else:
             erreur_texte = None
         self.racine.after(0, self._afficher_bougies, symbole, intervalle,
-                          bougies, erreur_texte)
+                          bougies, erreur_texte, identifiant)
+
+    def _identifiant_flux(self, symbole: str):
+        """L'identifiant numerique eToro du symbole, cherche une seule
+        fois puis retenu (les identifiants ne changent jamais)."""
+        if symbole in self._identifiants:
+            return self._identifiants[symbole]
+        from voline.bourse import etoro
+        identifiant = etoro.chercher_instrument_id(
+            symbole, etoro.cles(self._config_graphique()))
+        if identifiant is not None:
+            self._identifiants[symbole] = identifiant
+        return identifiant
 
     def _bougies_de_la_source(self, symbole: str, intervalle: str):
         """La source des prix de Stella : eToro, et uniquement eToro.
@@ -219,7 +241,7 @@ class Stella:
         return charger_config()
 
     def _afficher_bougies(self, symbole: str, intervalle: str,
-                          bougies, erreur_texte):
+                          bougies, erreur_texte, identifiant=None):
         # La demande peut etre perimee si vif a change de symbole entre
         # temps : dans ce cas on ignore la reponse.
         self._chargement_graphique = False
@@ -232,11 +254,18 @@ class Stella:
                 f"Impossible de charger {symbole} :\n{erreur_texte}\n\n"
                 "Le graphique ressayera tout seul dans 30 secondes.")
         else:
-            self.etat_graphique.configure(
-                text=f"{symbole} \u00b7 {intervalle} \u00b7 "
-                     f"{len(bougies)} bougies")
-            self.graphique.afficher(bougies)
+            self._bougies = list(bougies)
+            self.graphique.afficher(self._bougies)
+            self._etat_graphique()
+            # La bougie vit maintenant en direct : on ouvre le flux.
+            self._demarrer_flux(symbole, intervalle, identifiant)
         self._programmer_maj_graphique()
+
+    def _etat_graphique(self, suffixe: str = ""):
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        texte = (f"{symbole} \u00b7 {self.intervalle} \u00b7 "
+                 f"{len(self._bougies)} bougies{suffixe}")
+        self.etat_graphique.configure(text=texte)
 
     def _programmer_maj_graphique(self):
         """Un seul rafraichissement automatique a la fois : on annule
@@ -248,6 +277,60 @@ class Stella:
                 pass
         self._maj_auto = self.racine.after(DELAI_MAJ_MS,
                                            self.charger_graphique)
+
+    # ---- le flux temps reel (WebSocket eToro) --------------------------------
+
+    def _demarrer_flux(self, symbole: str, intervalle: str, identifiant):
+        """Ouvre (ou rouvre) le tuyau des prix en direct. Sans
+        identifiant, ou si le paquet websocket-client manque, le
+        graphique reste au rafraichissement de 30 secondes."""
+        self._arreter_flux()
+        if not identifiant:
+            return
+        from voline.bourse import etoro, etoro_flux
+        k = etoro.cles(self._config_graphique())
+        cle = (symbole, intervalle)
+        arret = threading.Event()
+        self._flux_arret = arret
+        self._flux_cle = cle
+        self._flux = etoro_flux.FluxEtoro(
+            k["api_key"], k["user_key"], identifiant,
+            sur_prix=lambda prix: self.racine.after(
+                0, self._prix_vivant, prix),
+            sur_etat=lambda texte: self.racine.after(
+                0, self._etat_flux, texte),
+            arret=arret)
+        self._flux.start()
+
+    def _arreter_flux(self):
+        if self._flux_arret is not None:
+            self._flux_arret.set()
+        self._flux = None
+        self._flux_arret = None
+        self._flux_cle = None
+
+    def _prix_vivant(self, prix: dict):
+        """Un prix arrive du tuyau : la derniere bougie respire, et on
+        repeint (modere : au plus 3 peintures par seconde)."""
+        if not self._bougies:
+            return
+        self._bougies = etoro_flux.faire_vivre(self._bougies, prix)
+        maintenant = time.monotonic()
+        if maintenant - self._derniere_peinture < 0.3:
+            return
+        self._derniere_peinture = maintenant
+        self.graphique.afficher(self._bougies)
+        valeur = prix["dernier"]
+        self._etat_graphique(
+            f" \u00b7 {valeur:.2f} \u00b7 en direct")
+
+    def _etat_flux(self, texte: str):
+        # Un mot du fil du flux (connexion, reprise...) : on le montre
+        # doucement, sans ecraser le nombre de bougies.
+        if texte == "temps reel connecte":
+            self._etat_graphique(" \u00b7 en direct")
+        elif "reprise" in texte or "indisponible" in texte or "refuse" in texte:
+            self._etat_graphique(f" \u00b7 {texte}")
 
     # ---- zone capital virtuel (etape 4 : ses positions) ----------------------
 
@@ -386,4 +469,5 @@ class Stella:
         self.racine.mainloop()
 
     def quitter(self):
+        self._arreter_flux()
         self.racine.destroy()
