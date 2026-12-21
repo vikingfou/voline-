@@ -57,8 +57,9 @@ def decrire(symbole: str, intervalle: str, bougies: list,
     elif variation < -0.05:
         sens = "en baisse"
 
-    mouvement = "stable" if sens == "stable" \
-        else f"{sens} de {variation:+.2f} % sur les dernieres bougies"
+    mouvement = "stable" if sens == "stable" else (
+        f"{sens} de {variation:+.2f}".replace(".", ",")
+        + " % sur les dernieres bougies")
     lignes = [
         "Tu ne vois pas l'ecran de vif. Tu connais le marche en "
         "direct grace aux chiffres que Stella te lit ci-dessous "
