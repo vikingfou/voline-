@@ -34,6 +34,8 @@ class Discussion:
                  cerveau=None):
         os.makedirs(dossier_bases, exist_ok=True)
         os.makedirs(dossier_donnees, exist_ok=True)
+        self.dossier_bases = dossier_bases
+        self.dossier_donnees = dossier_donnees
         self.vocabulaire = Vocabulaire(os.path.join(dossier_bases, "vocabulaire.sqlite"))
         self.connaissances = BaseConnaissances(os.path.join(dossier_bases, "connaissances.sqlite"))
         self.memoire = MemoireConversation(os.path.join(dossier_donnees, "conversation.json"))
@@ -75,6 +77,12 @@ class Discussion:
         # (« mets le rsi a 21 ») et rend une confirmation, ou None.
         # vif et VOLINE l'utilisent toutes les deux.
         self.action_indicateurs = None
+        # La main du portefeuille : une fonction (posee par Stella)
+        # qui execute un ordre de trade papier a partir d'une phrase
+        # (« achete 200 euros », « ferme ta position ») et rend une
+        # confirmation, ou None. vif et VOLINE l'utilisent toutes
+        # les deux — c'est SON argent a elle, jamais du reel.
+        self.action_portefeuille = None
 
     # ---- cerveau GGUF -------------------------------------------------------
 
@@ -141,6 +149,10 @@ class Discussion:
         confirmation = self._executer_action_indicateurs(reponse)
         if confirmation:
             reponse = f"{reponse}\n({confirmation})"
+        # Pareil pour un ordre de trade papier annonce dans sa reponse.
+        confirmation = self._executer_action_portefeuille(reponse)
+        if confirmation:
+            reponse = f"{reponse}\n({confirmation})"
         return reponse
 
     def _executer_action_indicateurs(self, texte: str):
@@ -152,6 +164,17 @@ class Discussion:
             return self.action_indicateurs(texte)
         except Exception as erreur:
             print(f"[Reglage d'indicateur rate] {erreur}", file=sys.stderr)
+            return None
+
+    def _executer_action_portefeuille(self, texte: str):
+        """Passe la phrase a la main du portefeuille (trades papier).
+        Jamais fatale, jamais du reel : si la main dort, on parle."""
+        if self.action_portefeuille is None:
+            return None
+        try:
+            return self.action_portefeuille(texte)
+        except Exception as erreur:
+            print(f"[Trade papier rate] {erreur}", file=sys.stderr)
             return None
 
     def _lire_vue_marche(self) -> str:
@@ -179,6 +202,12 @@ class Discussion:
         # tout de suite, sans passer par le cerveau (tourner un bouton
         # est un travail de main, pas de cerveau).
         confirmation = self._executer_action_indicateurs(texte)
+        if confirmation:
+            self.memoire.ajouter("voline", confirmation)
+            return confirmation
+        # Un ordre de trade papier (« achete 200 euros ») : travail de
+        # main aussi, le cerveau n'a rien a inventer la-dessus.
+        confirmation = self._executer_action_portefeuille(texte)
         if confirmation:
             self.memoire.ajouter("voline", confirmation)
             return confirmation

@@ -337,5 +337,49 @@ class TesterHistoriqueRaccourci(unittest.TestCase):
         self.assertGreater(len(echanges[0]["contenu"]), 244)
 
 
+class TesterActionPortefeuille(unittest.TestCase):
+    """La main d'argent : « achete 200 euros » venant de vif OU annonce
+    par VOLINE dans sa reponse, c'est execute en papier, sans cerveau."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier.name, "bases"),
+            dossier_donnees=os.path.join(self.dossier.name, "data"))
+        self.recus = []
+        self.confirmation = "J'ai investi 200,00 euros sur NSDQ100."
+
+        def fausse_main(texte):
+            from voline.bourse import portefeuille
+            self.recus.append(texte)
+            if portefeuille.traduire_ordre_trade(texte) is None:
+                return None
+            return self.confirmation
+        self.discussion.action_portefeuille = fausse_main
+
+    def test_l_ordre_de_vif_est_execute_sans_cerveau(self):
+        reponse = self.discussion.traiter("achete 200 euros de NSDQ100")
+        self.assertEqual(reponse, self.confirmation)
+        derniers = self.discussion.memoire.derniers(2)
+        self.assertEqual(derniers[0]["contenu"],
+                         "achete 200 euros de NSDQ100")
+        self.assertEqual(derniers[1]["contenu"], self.confirmation)
+
+    def test_une_phrase_normale_passe_au_cerveau(self):
+        self.discussion.traiter("bonjour")
+        self.assertEqual(self.recus, ["bonjour"])   # pas de trade
+
+    def test_le_trade_annonce_par_le_cerveau_est_execute(self):
+        class FauxCerveau:
+            def generer(self, texte, historique=None, contexte=""):
+                return "D'accord, j'achete 300 euros maintenant."
+        self.discussion.cerveau = FauxCerveau()
+        self.confirmation = "J'ai investi 300,00 euros sur NSDQ100."
+        reponse = self.discussion.traiter("tu peux investir un peu ?")
+        self.assertIn("j'achete 300 euros", reponse)
+        self.assertIn("investi 300", reponse)   # la main a suivi
+
+
 if __name__ == "__main__":
     unittest.main()

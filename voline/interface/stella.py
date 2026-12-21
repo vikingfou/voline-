@@ -12,6 +12,7 @@ Le cerveau reste exactement le meme objet Discussion que la console
 et fenetre.py : un seul esprit, plusieurs visages.
 """
 
+import os
 import threading
 import time
 import tkinter as tk
@@ -213,6 +214,14 @@ class Stella:
         self._bougies = []
         self._derniere_peinture = 0.0
         self._dernier_prix_vivant = None   # le prix du flux, s'il vit
+        # Son portefeuille a elle : 1 000 euros en papier, decides par
+        # vif. Elle trade toute seule (stratege maison, jamais du reel).
+        from voline.bourse import portefeuille as module_portefeuille
+        self.portefeuille = module_portefeuille.Portefeuille(
+            os.path.join(self.discussion.dossier_donnees,
+                         "portefeuille.json"))
+        self._derniere_decision = 0.0
+        self._cooldown_trade = 0.0   # pas deux trades a la seconde
 
     def _marquer_intervalle(self):
         """Le timeframe choisi en violet, les autres discrets."""
@@ -526,6 +535,8 @@ class Stella:
         else:
             self._bougies = list(bougies)
             self._peindre_graphique()
+            self._rafraichir_capital()
+            self._essayer_decision()
             self._etat_graphique()
             # La bougie vit maintenant en direct : on ouvre le flux.
             self._demarrer_flux(symbole, intervalle, identifiant)
@@ -596,6 +607,10 @@ class Stella:
             return
         self._derniere_peinture = maintenant
         self._peindre_graphique()
+        self._rafraichir_capital()
+        # Elle surveille son marche en continu : chaque prix vivant est
+        # une occasion de decider (moderee a l'interieur).
+        self._essayer_decision()
         valeur = prix["dernier"]
         self._etat_graphique(
             f" \u00b7 {valeur:.2f} \u00b7 en direct")
@@ -612,12 +627,111 @@ class Stella:
 
     def _construire_capital(self, cadre):
         ligne = tk.Frame(cadre, bg=COULEURS["panneau"])
-        ligne.pack(fill="x", padx=10, pady=(0, 10))
-        tk.Label(ligne, text="1 000 \u20ac", font=("Segoe UI", 20, "bold"),
-                 fg=COULEURS["texte"], bg=COULEURS["panneau"]).pack(side="left")
+        ligne.pack(fill="x", padx=10, pady=(0, 2))
+        self.etat_capital = tk.Label(ligne, text="", font=("Segoe UI", 20,
+                                                            "bold"),
+                                     fg=COULEURS["texte"],
+                                     bg=COULEURS["panneau"])
+        self.etat_capital.pack(side="left")
         tk.Label(ligne, text="  son capital \u00e0 elle, elle d\u00e9cide",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="left", pady=(10, 0))
+        self.etat_positions = tk.Label(cadre, text="", font=POLICE_PETITE,
+                                       fg=COULEURS["sombre"],
+                                       bg=COULEURS["panneau"],
+                                       justify="left", anchor="w")
+        self.etat_positions.pack(fill="x", padx=10, pady=(0, 10))
+        self._rafraichir_capital()
+
+    def _rafraichir_capital(self):
+        """Son argent en direct : fortune, cash, positions, profit."""
+        from voline.bourse import portefeuille
+        prix = self._dernier_prix_vivant
+        if prix is None and self._bougies:
+            prix = self._bougies[-1].get("fermeture")
+        fortune = self.portefeuille.valeur_totale(prix)
+        profit = fortune - self.portefeuille.valeur_totale(None) \
+            if self.portefeuille.positions else 0.0
+        gagne = fortune - self.portefeuille.capital_initial
+        self.etat_capital.configure(
+            text=f"{fortune:,.2f} \u20ac".replace(",", " ").replace(".", ","),
+            fg=COULEURS["vert"] if gagne >= 0 else COULEURS["rouge"])
+        texte = f"cash {self.portefeuille.capital:,.2f} \u20ac".replace(",", " ")\
+            .replace(".", ",")
+        if self.portefeuille.positions:
+            texte += (f"  \u00b7  {len(self.portefeuille.positions)} position(s) "
+                      f"({profit:+,.2f} \u20ac)".replace(",", " ")
+                      .replace(".", ","))
+        gagnes_fermes = sum(t["profit"] for t in self.portefeuille.historique)
+        texte += (f"  \u00b7  trades fermes : {gagnes_fermes:+,.2f} \u20ac"
+                  .replace(",", " ").replace(".", ","))
+        self.etat_positions.configure(text=texte)
+
+    # ---- sa vie de gerante (trades papier autonomes) --------------------------
+
+    def _essayer_decision(self, force: bool = False):
+        """Elle regarde le marche et decide toute seule (au plus une
+        fois par minute, et jamais deux trades rapproches)."""
+        maintenant = time.monotonic()
+        if not force and maintenant - self._derniere_decision < 60.0:
+            return
+        if maintenant < self._cooldown_trade or not self._bougies:
+            return
+        self._derniere_decision = maintenant
+        from voline.bourse import stratege
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        prix = self._dernier_prix_vivant \
+            or self._bougies[-1].get("fermeture")
+        action = stratege.decider(self._bougies, self.portefeuille,
+                                  prix, symbole)
+        if action:
+            self.executer_trade(action, symbole)
+
+    def executer_trade(self, action: dict, symbole: str):
+        """Elle agit sur son argent : ouverture ou fermeture papier,
+        annoncee dans le tchat pour que vif voie ce qu'elle fait."""
+        heure = self._bougies[-1].get("heure", "") if self._bougies else ""
+        prix = self._dernier_prix_vivant \
+            or (self._bougies[-1].get("fermeture") if self._bougies else None)
+        raison = action.get("raison", "")
+        if action["action"] == "ouvrir":
+            confirmation, _ = self.portefeuille.ouvrir(
+                symbole, float(action.get("montant") or 0.0), prix, heure)
+        else:
+            confirmation, _ = self.portefeuille.fermer(
+                int(action.get("index", 0)), prix, heure)
+        if confirmation is None:
+            return
+        self._cooldown_trade = time.monotonic() + 300.0
+        self._rafraichir_capital()
+        texte = confirmation + (f" ({raison}.)" if raison else "")
+        self.afficher(texte, "voline")
+
+    def trader_sur_ordre(self, texte: str):
+        """La main du portefeuille : un ordre en francais, venu de vif
+        OU annonce par VOLINE dans sa reponse. Rend une confirmation,
+        ou None si la phrase n'en etait pas une."""
+        from voline.bourse import portefeuille
+        ordre = portefeuille.traduire_ordre_trade(texte)
+        if ordre is None:
+            return None
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        prix = self._dernier_prix_vivant \
+            or (self._bougies[-1].get("fermeture") if self._bougies else None)
+        heure = self._bougies[-1].get("heure", "") if self._bougies else ""
+        if ordre["action"] == "ouvrir":
+            confirmation, raison = self.portefeuille.ouvrir(
+                symbole, float(ordre["montant"] or 0.0), prix, heure)
+        else:
+            if not self.portefeuille.positions:
+                return None   # rien a fermer : la phrase n'etait sans doute
+                              # pas un ordre, la conversation continue
+            confirmation, _ = self.portefeuille.fermer_tout(prix, heure)
+        if confirmation is None:
+            return raison or "Trade impossible pour le moment."
+        self._cooldown_trade = time.monotonic() + 300.0
+        self._rafraichir_capital()
+        return confirmation + " (papier, jamais du reel)"
 
     # ---- zone historique -----------------------------------------------------
 
@@ -746,6 +860,9 @@ class Stella:
         # Et elle peut regler les indicateurs elle-meme, comme vif :
         # « mets le rsi a 21 » venant d'elle ou de lui, c'est pareil.
         self.discussion.action_indicateurs = self.regler_indicateur
+        # Sa main d'argent : « achete 200 euros » venant d'elle ou de
+        # lui execute un trade PAPIER sur son portefeuille a elle.
+        self.discussion.action_portefeuille = self.trader_sur_ordre
         self.saluer()
         self.charger_graphique()
         self.racine.mainloop()
@@ -758,9 +875,12 @@ class Stella:
             return ""
         from voline.bourse import vue
         symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
-        return vue.decrire(symbole, self.intervalle, self._bougies,
-                           self._dernier_prix_vivant,
-                           reglages=self.reglages_indicateurs)
+        prix = self._dernier_prix_vivant \
+            or self._bougies[-1].get("fermeture")
+        return (vue.decrire(symbole, self.intervalle, self._bougies,
+                            self._dernier_prix_vivant,
+                            reglages=self.reglages_indicateurs)
+                + "\n" + self.portefeuille.en_resume(prix))
 
     def quitter(self):
         self._fermer_volet()
