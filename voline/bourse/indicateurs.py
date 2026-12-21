@@ -12,8 +12,9 @@ des bougies en entree, un nombre en sortie, testables hors ligne.
   - EMA       : la moyenne mobile ponderee par le recent.
   - MACD (12, 26, 9) : EMA rapide - EMA lente, plus sa ligne signal.
   - Bollinger (20, 2) : une moyenne et deux bandes a +-2 ecarts-types.
-  - Stochastique (14, 3) : ou se trouve la fermeture dans la fenetre,
-                0 (tout en bas) a 100 (tout en haut).
+  - Stochastique (14, 3, 3) : ou se trouve la fermeture dans la
+                fenetre, 0 (tout en bas) a 100 (tout en haut), %K
+                lisse puis %D lisse, comme chez eToro.
   - Volume    : les quantites echangees (0 chez eToro pour les indices).
 
 Les series dessinees (MACD, Bollinger...) rendent une liste de la
@@ -40,7 +41,8 @@ REGLAGES_DEFAUTS = {
     "volume": {"actif": False},
     "rsi": {"actif": False, "periode": 14},
     "macd": {"actif": False, "rapide": 12, "lente": 26, "signal": 9},
-    "stochastique": {"actif": False, "periode": 14, "lissage": 3},
+    "stochastique": {"actif": False, "periode": 14,
+                     "lissage_k": 3, "lissage_d": 3},
 }
 
 
@@ -177,10 +179,12 @@ def bollinger(bougies: list, periode: int = 20, nb_ecarts: int = 2) -> dict:
 
 
 def stochastique(bougies: list, periode: int = 14,
-                 lissage: int = 3) -> dict:
-    """Le stochastique : %K dit ou la fermeture se trouve entre le plus
-    bas et le plus haut des « periode » dernieres bougies (0 = tout en
-    bas, 100 = tout en haut), %D est une MM de %K. Marche fige = 50."""
+                 lissage_k: int = 3, lissage_d: int = 3) -> dict:
+    """Le stochastique a la 14.3.3 : %K brut dit ou la fermeture se
+    trouve entre le plus bas et le plus haut des « periode » dernieres
+    bougies (0 = tout en bas, 100 = tout en haut), puis %K est lisse
+    sur lissage_k points, et %D est le %K relisse sur lissage_d
+    points. Marche fige = 50."""
     k_brut = [None] * len(bougies)
     for i in range(periode - 1, len(bougies)):
         fenetre = bougies[i - periode + 1:i + 1]
@@ -191,22 +195,30 @@ def stochastique(bougies: list, periode: int = 14,
             k_brut[i] = 50.0  # marche fige : au milieu, comme le RSI
         else:
             k_brut[i] = (fermeture - plus_bas) / (plus_haut - plus_bas) * 100.0
-    # %D : MM de « lissage » points K CONSECUTIFS (des trous cassent
-    # la moyenne : on repart a zero).
-    d = [None] * len(bougies)
+    return {"k": _lisser(k_brut, lissage_k),
+            "d": _lisser(_lisser(k_brut, lissage_k), lissage_d)}
+
+
+def _lisser(serie: list, fenetre: int) -> list:
+    """La moyenne mobile sur « fenetre » points CONSECUTIFS d'une
+    serie a trous (None) : des trous cassent la moyenne, on repart a
+    zero. fenetre 1 = la serie ne bouge pas."""
+    if fenetre <= 1:
+        return list(serie)
+    sortie = [None] * len(serie)
     compteur = 0
     somme = 0.0
-    for i, valeur in enumerate(k_brut):
+    for i, valeur in enumerate(serie):
         if valeur is None:
             compteur, somme = 0, 0.0
             continue
         somme += valeur
         compteur += 1
-        if compteur == lissage:
-            d[i] = somme / lissage
-            somme -= k_brut[i - lissage + 1]
-            compteur = lissage - 1
-    return {"k": k_brut, "d": d}
+        if compteur == fenetre:
+            sortie[i] = somme / fenetre
+            somme -= serie[i - fenetre + 1]
+            compteur = fenetre - 1
+    return sortie
 
 
 # ---- volume ----------------------------------------------------------------
@@ -259,7 +271,8 @@ def calques(bougies: list, reglages: dict) -> dict:
     if reglage.get("actif"):
         panneaux["stochastique"] = stochastique(
             bougies, int(reglage.get("periode", 14)),
-            int(reglage.get("lissage", 3)))
+            int(reglage.get("lissage_k", reglage.get("lissage", 3))),
+            int(reglage.get("lissage_d", 3)))
     reglage = reglages.get("volume") or {}
     if reglage.get("actif") and volumes_actifs(bougies):
         panneaux["volume"] = volumes(bougies)
@@ -332,7 +345,7 @@ PARAMETRES_PAR_INDICATEUR = {
     "bollinger": {"periode", "ecarts", "ecart", "ecarts-types"},
     "rsi": {"periode"},
     "macd": {"rapide", "lente", "signal"},
-    "stochastique": {"periode", "lissage"},
+    "stochastique": {"periode", "lissage", "lissage_k", "lissage_d"},
     "volume": set(),
 }
 
@@ -381,10 +394,16 @@ def traduire_ordre_indicateur(texte: str):
 
     # Un nom de parametre precis (« le macd lente a 30 ») ?
     parametre = None
-    for mot in mots:
+    for i, mot in enumerate(mots):
         if mot in PARAMETRES_PAR_INDICATEUR.get(nom, set()):
             if nom == "bollinger" and mot in ("ecart", "ecarts-types"):
                 mot = "ecarts"
+            if nom == "stochastique" and mot == "lissage":
+                # « lissage k » ou « lissage d » ? Le vieux nom tout
+                # seul rejoint le %K, comme avant.
+                suivant = mots[i + 1] if i + 1 < len(mots) else ""
+                mot = "lissage_d" if suivant in ("d", "d%", "ligne_d") \
+                    else "lissage_k"
             parametre = mot
             break
 

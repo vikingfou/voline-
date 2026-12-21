@@ -98,12 +98,15 @@ def lignes_indicateurs(bougies: list, reglages: dict,
     reglage = reglages.get("stochastique") or {}
     if reglage.get("actif"):
         periode = int(reglage.get("periode", 14))
-        lissage = int(reglage.get("lissage", 3))
-        valeurs = indicateurs.stochastique(bougies, periode, lissage)
+        lissage_k = int(reglage.get("lissage_k",
+                                    reglage.get("lissage", 3)))
+        lissage_d = int(reglage.get("lissage_d", 3))
+        valeurs = indicateurs.stochastique(bougies, periode,
+                                           lissage_k, lissage_d)
         k = valeurs["k"][-1]
         if k is not None:
             lignes.append(
-                f"- Stochastique({periode},{lissage}) : %K "
+                f"- Stochastique({periode},{lissage_k},{lissage_d}) : %K "
                 f"{k:.1f}".replace(".", ",")
                 + f", %D {valeurs['d'][-1]:.1f}".replace(".", ","))
     return lignes

@@ -170,8 +170,22 @@ class TesterStochastique(unittest.TestCase):
                     "fermeture": float(i)} for i in range(20)]
         valeurs = indicateurs.stochastique(bougies)
         self.assertEqual(len(valeurs["k"]), 20)
-        self.assertIsNone(valeurs["k"][12])   # periode 14
-        self.assertIsNotNone(valeurs["k"][13])
+        self.assertIsNone(valeurs["k"][14])   # 14 de periode + lissage 3
+        self.assertIsNotNone(valeurs["k"][15])
+        self.assertIsNone(valeurs["d"][16])   # %D relisse 3 en plus
+        self.assertIsNotNone(valeurs["d"][17])
+
+    def test_le_style_14_3_3_se_reglage_point_par_point(self):
+        bougies = [{"heure": "x", "ouverture": float(i),
+                    "haut": float(i), "bas": float(i) - 10.0,
+                    "fermeture": float(i)} for i in range(20)]
+        brut = indicateurs.stochastique(bougies, lissage_k=1, lissage_d=1)
+        lisse = indicateurs.stochastique(bougies, lissage_k=3, lissage_d=3)
+        # sans lissage, %K sort des la 14e bougie ; lisse, il attend
+        self.assertIsNotNone(brut["k"][13])
+        self.assertIsNone(lisse["k"][13])
+        # le %D suit toujours le %K, de trois cases derriere
+        self.assertAlmostEqual(lisse["d"][-1], lisse["k"][-1])
 
 
 class TesterVolumes(unittest.TestCase):
@@ -289,6 +303,16 @@ class TesterOrdres(unittest.TestCase):
         self.assertIsNone(indicateurs.traduire_ordre_indicateur(
             "met le volume a 5"))   # le volume n'a rien a regler
         self.assertIsNone(indicateurs.traduire_ordre_indicateur(""))
+
+    def test_le_stochastique_comprend_l_ancien_et_le_nouveau_nom(self):
+        ordre = indicateurs.traduire_ordre_indicateur(
+            "met le stochastique lissage a 5")
+        self.assertEqual((ordre["nom"], ordre["parametre"], ordre["valeur"]),
+                         ("stochastique", "lissage_k", 5.0))
+        ordre = indicateurs.traduire_ordre_indicateur(
+            "met le stoch lissage d a 4")
+        self.assertEqual((ordre["nom"], ordre["parametre"], ordre["valeur"]),
+                         ("stochastique", "lissage_d", 4.0))
 
     def test_les_decimales_francaises_sont_acceptees(self):
         ordre = indicateurs.traduire_ordre_indicateur("met le rsi a 21,5")

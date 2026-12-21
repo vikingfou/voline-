@@ -178,7 +178,7 @@ class TesterVueAvecReglages(unittest.TestCase):
         texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
                             reglages=reglages)
         for morceau in ("RSI(21)", "MM(50)", "MACD(12,26,9)",
-                        "Bollinger(20, 2)", "Stochastique(14,3)"):
+                        "Bollinger(20, 2)", "Stochastique(14,3,3)"):
             self.assertIn(morceau, texte)
 
 

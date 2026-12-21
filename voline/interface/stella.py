@@ -46,12 +46,25 @@ INTERVALLE_DEFAUT = "15m"
 DELAI_MAJ_MS = 30_000            # le graphique se rafraichit tout seul,
                                  # en continu, sans bouton (decide par vif)
 
-# Le volet des indicateurs, a cote des timeframes (decide par vif) :
-# un clic active/desactive, et les valeurs se reglent aussi a la voix
-# (« mets le rsi a 21 »), par vif OU par VOLINE elle-meme.
+# Le volet deroulant des indicateurs (decide par vif) : un bouton
+# « Indicateurs » a cote des timeframes ouvre un petit panneau ou
+# chaque indicateur a son interrupteur ET ses parametres editables a
+# cote du nom (style Stoch 14.3.3). Les valeurs se reglent aussi a la
+# voix (« mets le rsi a 21 »), par vif OU par VOLINE elle-meme.
 LIBELLES_INDICATEURS = {"mm": "MM", "bollinger": "Bollinger",
                         "volume": "Volume", "rsi": "RSI",
                         "macd": "MACD", "stochastique": "Stoch"}
+PARAMS_INDICATEURS = {
+    "mm": ("periode",),
+    "bollinger": ("periode", "ecarts"),
+    "volume": (),
+    "rsi": ("periode",),
+    "macd": ("rapide", "lente", "signal"),
+    "stochastique": ("periode", "lissage_k", "lissage_d"),
+}
+PETITS_NOMS_PARAMS = {"lissage_k": "K", "lissage_d": "D",
+                      "periode": "per", "ecarts": "ec", "rapide": "rap",
+                      "lente": "lent", "signal": "sig"}
 
 
 class Stella:
@@ -165,20 +178,14 @@ class Stella:
         # Pas de bouton Actualiser : le graphique se rafraichit tout
         # seul, en continu (DELAI_MAJ_MS), comme demande par vif.
 
-        # Le volet des indicateurs, juste a cote des timeframes.
-        volet = tk.Frame(self.cadre_graphique, bg=COULEURS["panneau"])
-        volet.pack(fill="x", padx=10, pady=(0, 6))
-        tk.Label(volet, text="Indicateurs :", font=POLICE_PETITE,
-                 fg=COULEURS["sombre"],
-                 bg=COULEURS["panneau"]).pack(side="left")
-        self.boutons_indicateurs = {}
-        for nom in LIBELLES_INDICATEURS:
-            bouton = tk.Button(
-                volet, text=LIBELLES_INDICATEURS[nom], relief="flat",
-                cursor="hand2", font=POLICE_PETITE, padx=6,
-                command=lambda n=nom: self.basculer_indicateur(n))
-            bouton.pack(side="left", padx=(6, 0))
-            self.boutons_indicateurs[nom] = bouton
+        # Le volet deroulant des indicateurs : un seul bouton, le
+        # panneau s'ouvre en dessous quand on clique.
+        self.bouton_volet = tk.Button(
+            barre, text="Indicateurs \u25be", relief="flat",
+            cursor="hand2", font=POLICE_PETITE, padx=8,
+            bg=COULEURS["panneau_clair"], fg=COULEURS["sombre"],
+            command=self.basculer_volet)
+        self.bouton_volet.pack(side="left", padx=(6, 0))
 
         # Le canevas peint par notre peintre fait main. Il se navigue
         # a la molette (zoom) et au clic-glisser (defilement), comme
@@ -194,6 +201,9 @@ class Stella:
         # sont (vif les y retrouve d'une session a l'autre).
         self.reglages_indicateurs = indicateurs.completer_reglages(
             self._config_graphique().get("indicateurs"))
+        self.volet = None               # le panneau deroulant, s'il est ouvert
+        self.entrees_indicateurs = {}   # nom -> {parametre: Entry}
+        self.boutons_indicateurs = {}   # nom -> interrupteur, dans le volet
         self._marquer_indicateurs()
         # Le flux temps reel d'eToro (WebSocket) et son etat.
         self._flux = None
@@ -219,15 +229,129 @@ class Stella:
         self._marquer_intervalle()
         self.charger_graphique()
 
-    # ---- le volet des indicateurs -------------------------------------------
+    # ---- le volet deroulant des indicateurs ----------------------------------
 
     def _marquer_indicateurs(self):
-        """Les indicateurs actifs en violet, les autres discrets."""
+        """Les interrupteurs du volet : actifs en violet. Le bouton du
+        volet lui-meme s'allume des qu'un indicateur est affiche."""
         for nom, bouton in self.boutons_indicateurs.items():
             actif = self.reglages_indicateurs.get(nom, {}).get("actif")
             bouton.configure(
                 bg=COULEURS["violet"] if actif else COULEURS["panneau_clair"],
                 fg="white" if actif else COULEURS["sombre"])
+        un_actif = any(reglage.get("actif")
+                       for reglage in self.reglages_indicateurs.values())
+        if hasattr(self, "bouton_volet"):
+            self.bouton_volet.configure(
+                bg=COULEURS["violet"] if un_actif
+                else COULEURS["panneau_clair"],
+                fg="white" if un_actif else COULEURS["sombre"])
+
+    # ---- le panneau deroulant (reglages fins) --------------------------------
+
+    def basculer_volet(self):
+        """Ouvre ou referme le petit panneau des reglages."""
+        if self.volet is not None and self.volet.winfo_exists():
+            self._fermer_volet()
+        else:
+            self._ouvrir_volet()
+
+    def _ouvrir_volet(self):
+        self._fermer_volet()
+        volet = tk.Toplevel(self.racine)
+        volet.overrideredirect(True)   # sans barre de titre : un volet
+        volet.configure(bg=COULEURS["panneau"],
+                        highlightbackground=COULEURS["bordure"],
+                        highlightthickness=1)
+        tk.Label(volet, text="  Indicateurs du graphique  ",
+                 font=POLICE_PETITE, fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(anchor="w", pady=(4, 2))
+        self.boutons_indicateurs = {}
+        self.entrees_indicateurs = {}
+        for nom in LIBELLES_INDICATEURS:
+            ligne = tk.Frame(volet, bg=COULEURS["panneau"])
+            ligne.pack(fill="x", padx=8, pady=2)
+            bouton = tk.Button(
+                ligne, text=LIBELLES_INDICATEURS[nom], width=9,
+                relief="flat", cursor="hand2", font=POLICE_PETITE,
+                command=lambda n=nom: self.basculer_indicateur(n))
+            bouton.pack(side="left")
+            self.boutons_indicateurs[nom] = bouton
+            # Les parametres, editables a cote du nom : Enter applique.
+            self.entrees_indicateurs[nom] = {}
+            for parametre in PARAMS_INDICATEURS[nom]:
+                tk.Label(ligne, text=PETITS_NOMS_PARAMS.get(parametre,
+                                                            parametre),
+                         font=POLICE_PETITE, fg=COULEURS["sombre"],
+                         bg=COULEURS["panneau"]).pack(side="left",
+                                                      padx=((6, 1)))
+                entree = tk.Entry(
+                    ligne, width=5, font=POLICE_PETITE,
+                    bg=COULEURS["saisie"], fg=COULEURS["texte"],
+                    insertbackground=COULEURS["texte"], relief="flat",
+                    highlightthickness=1,
+                    highlightbackground=COULEURS["bordure"])
+                entree.insert(0, str(
+                    self.reglages_indicateurs[nom].get(parametre, "")))
+                entree.pack(side="left")
+                entree.bind("<Return>",
+                            lambda event, n=nom: self.appliquer_parametres(n))
+                self.entrees_indicateurs[nom][parametre] = entree
+        tk.Label(volet, text="  Entree = enregistrer  ·  Echap = fermer  ",
+                 font=POLICE_PETITE, fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(anchor="w", pady=(2, 4))
+        # Le volet s'ouvre juste sous son bouton.
+        self.racine.update_idletasks()
+        x = self.bouton_volet.winfo_rootx()
+        y = (self.bouton_volet.winfo_rooty()
+             + self.bouton_volet.winfo_height() + 2)
+        volet.geometry(f"+{x}+{y}")
+        volet.bind("<Escape>", lambda event: self._fermer_volet())
+        volet.transient(self.racine)
+        self.volet = volet
+        self._marquer_indicateurs()
+
+    def _fermer_volet(self):
+        if self.volet is not None:
+            try:
+                self.volet.destroy()
+            except Exception:
+                pass
+            self.volet = None
+        self.boutons_indicateurs = {}
+        self.entrees_indicateurs = {}
+
+    def appliquer_parametres(self, nom: str):
+        """Les champs du volet : on lit les valeurs tapees a cote du
+        nom et on les applique (Enter dans un champ, ou bouton)."""
+        reglage = self.reglages_indicateurs.get(nom)
+        if not reglage:
+            return
+        for parametre, entree in self.entrees_indicateurs.get(nom,
+                                                              {}).items():
+            texte = entree.get().strip().replace(",", ".")
+            try:
+                valeur = float(texte)
+            except ValueError:
+                continue   # champ vide ou bizarre : on garde l'ancien
+            if parametre == "ecarts":
+                reglage[parametre] = valeur
+            elif valeur >= 1:
+                reglage[parametre] = int(valeur)
+        self._sauver_reglages()
+        self._peindre_graphique()
+        self._marquer_indicateurs()
+        # On rafraichit ce que VOLINE dira de ces parametres.
+        self._rafraichir_champs_volet(nom)
+
+    def _rafraichir_champs_volet(self, nom: str):
+        """Reaffiche les vraies valeurs dans les champs (apres un
+        arrondi, par exemple)."""
+        for parametre, entree in self.entrees_indicateurs.get(nom,
+                                                              {}).items():
+            entree.delete(0, "end")
+            entree.insert(0, str(
+                self.reglages_indicateurs[nom].get(parametre, "")))
 
     def basculer_indicateur(self, nom: str):
         """Un clic sur le volet : l'indicateur s'allume ou s'eteint."""
@@ -273,7 +397,8 @@ class Stella:
                     f"{reglage.get('lente', 26)}, {reglage.get('signal', 9)})")
         if nom == "stochastique":
             return (f"Stochastique({reglage.get('periode', 14)}, "
-                    f"{reglage.get('lissage', 3)})")
+                    f"{reglage.get('lissage_k', reglage.get('lissage', 3))}, "
+                    f"{reglage.get('lissage_d', 3)})")
         return LIBELLES_INDICATEURS.get(nom, nom)
 
     def regler_indicateur(self, texte: str):
@@ -609,5 +734,6 @@ class Stella:
                            reglages=self.reglages_indicateurs)
 
     def quitter(self):
+        self._fermer_volet()
         self._arreter_flux()
         self.racine.destroy()
