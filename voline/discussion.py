@@ -97,9 +97,13 @@ class Discussion:
                 "[Le marche en direct que Stella te lit :]\n"
                 f"{vue}\n\n"
                 "[Vif ne voit pas ce bloc : lui, il voit juste sa question.]\n"
-                f"Question de vif : {texte}\n"
-                "[Rappel : reponds en une ou deux phrases simples, "
-                "jamais de pave, pas de titres ni de listes.]")
+                f"Question de vif : {texte}")
+        # Un petit cerveau GGUF oublie le gros bloc systeme : on lui
+        # rapelle qui il est dans CHAQUE message, vue ou pas vue.
+        texte_envoye += (
+            "\n[Rappel : tu es Voline, c'est vif qui te parle a TOI. "
+            "Reponds en une ou deux phrases simples, jamais de pave, "
+            "pas de titres, pas de listes, pas de gras.]")
         try:
             reponse = self.cerveau.generer(texte_envoye,
                                            historique=historique,

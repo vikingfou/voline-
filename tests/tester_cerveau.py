@@ -73,8 +73,11 @@ class TesterDiscussionAvecCerveau(unittest.TestCase):
     def test_la_conversation_passe_par_le_cerveau(self):
         reponse = self.discussion.traiter("raconte-moi ta journée")
         self.assertEqual(reponse, "Je parle avec mon cerveau !")
-        self.assertEqual(self.cerveau.derniere_question,
-                         "raconte-moi ta journée")
+        # La question part au cerveau, suivie du petit rapel d'identite
+        # (un petit GGUF oublie le bloc systeme).
+        self.assertTrue(self.cerveau.derniere_question.startswith(
+            "raconte-moi ta journée"))
+        self.assertIn("tu es Voline", self.cerveau.derniere_question)
 
     def test_le_cerveau_recoit_l_historique(self):
         self.discussion.traiter("salut")

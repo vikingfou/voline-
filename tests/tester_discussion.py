@@ -282,5 +282,42 @@ class TesterActionIndicateurs(unittest.TestCase):
         self.assertIn("C'est fait", reponse)   # la main a bien suivi
 
 
+class TesterRappelIdentite(unittest.TestCase):
+    """Le petit rapel glisse dans CHAQUE message au cerveau : un
+    petit GGUF oublie le bloc systeme, alors on lui redit qui il est."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier.name, "bases"),
+            dossier_donnees=os.path.join(self.dossier.name, "data"))
+        self.textes_recus = []
+        textes = self.textes_recus
+
+        class FauxCerveau:
+            def generer(self, texte, historique=None, contexte=""):
+                textes.append(texte)
+                return "ok"
+        self.discussion.cerveau = FauxCerveau()
+        # L'intention doit partir au cerveau (les salutations y vont).
+        self.discussion.intentions_cerveau.add("salutation")
+
+    def test_le_rapel_dit_qui_est_voline_meme_sans_vue(self):
+        self.discussion.traiter("bonjour")
+        texte = self.textes_recus[0]
+        self.assertIn("tu es Voline", texte)
+        self.assertIn("vif qui te parle a TOI", texte)
+        self.assertIn("jamais de pave", texte)
+
+    def test_avec_vue_le_rapel_s_ajoute_a_la_question_de_vif(self):
+        self.discussion.vue_marche = lambda: "NSDQ100 : 27 800"
+        self.discussion.traiter("bonjour")
+        texte = self.textes_recus[0]
+        self.assertIn("Question de vif : bonjour", texte)
+        self.assertIn("tu es Voline", texte)
+        self.assertIn("NSDQ100", texte)
+
+
 if __name__ == "__main__":
     unittest.main()
