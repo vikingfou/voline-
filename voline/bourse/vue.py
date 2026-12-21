@@ -11,6 +11,8 @@ maintenant, pas de la devinette.
 Fonctions pures : testables hors ligne, sans connexion ni fenetre.
 """
 
+from voline.bourse import indicateurs
+
 SECONDES_PAR_UNITE = {"m": 60, "h": 3600}
 
 
@@ -58,9 +60,9 @@ def decrire(symbole: str, intervalle: str, bougies: list,
     mouvement = "stable" if sens == "stable" \
         else f"{sens} de {variation:+.2f} % sur les dernieres bougies"
     lignes = [
-        "OUI, tu as acces au marche en direct : voici ce que montre "
-        "le graphique de Stella en ce moment. Ces chiffres sont "
-        "vrais, ils viennent du flux eToro en temps reel :",
+        "Tu ne vois pas l'ecran de vif. Tu connais le marche en "
+        "direct grace aux chiffres que Stella te lit ci-dessous "
+        "(vrais, en temps reel, venant d'eToro) :",
         f"- {symbole} en {intervalle} : dernier prix "
         f"{_nombre(prix)} ({mouvement})",
     ]
@@ -68,6 +70,16 @@ def decrire(symbole: str, intervalle: str, bougies: list,
         lignes.append(f"- plus haut de la fenetre : {_nombre(max(hauts))}")
     if bas:
         lignes.append(f"- plus bas de la fenetre : {_nombre(min(bas))}")
+    rsi_valeur = indicateurs.rsi(bougies)
+    if rsi_valeur is not None:
+        lignes.append(
+            f"- RSI(14) : {rsi_valeur:.1f} "
+            f"({indicateurs.zone_rsi(rsi_valeur)})")
+    mm = indicateurs.moyenne_mobile(bougies)
+    if mm is not None:
+        position = "au-dessus" if prix >= mm else "en dessous"
+        lignes.append(
+            f"- MM20 : {_nombre(mm)} (le prix est {position})")
     derniere_ouverte = derniere.get("ouverture")
     if derniere_ouverte is not None:
         couleur = "verte (le prix monte)" \
@@ -76,7 +88,6 @@ def decrire(symbole: str, intervalle: str, bougies: list,
             f"- bougie en cours ({derniere.get('heure', '?')}) : "
             f"ouverte a {_nombre(derniere_ouverte)}, {couleur}")
     lignes.append(
-        "- Tu vois bien le marche : ces prix sont vrais et en direct. "
-        "Si la question porte sur le marche, reponds avec eux, sans "
-        "dire que tu n'y as pas acces.")
+        "- Tu vois bien le marche grace a ces chiffres, mais pas "
+        "l'ecran ni la fenetre : n'affirme ni l'un ni l'autre.")
     return "\n".join(lignes)

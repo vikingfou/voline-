@@ -59,6 +59,23 @@ class TesterVue(unittest.TestCase):
                               "fermeture": 84050.0}])
         self.assertIn("BTC", texte)
         self.assertIn("84 050,00", texte)
+        # pas assez d'historique : pas de RSI ni de MM, mais pas de
+        # plantage non plus
+        self.assertNotIn("RSI", texte)
+        self.assertNotIn("MM20", texte)
+
+    def test_la_vue_montre_les_indicateurs_avec_assez_d_historique(self):
+        fermetures = [100.0 + i * 0.5 for i in range(25)]   # 25 bougies
+        bougies = [{"heure": f"{i:02d}", "ouverture": f, "haut": f + 1,
+                    "bas": f - 1, "fermeture": f}
+                   for i, f in enumerate(fermetures)]
+        texte = vue.decrire("NSDQ100", "15m", bougies)
+        self.assertIn("RSI(14)", texte)
+        self.assertIn("surachat", texte)      # que des hausses -> 100
+        self.assertIn("MM20", texte)
+        mm_attendue = sum(fermetures[-20:]) / 20
+        self.assertIn(f"{mm_attendue:,.2f}".replace(",", " ")
+                      .replace(".", ","), texte)
 
 
 class TesterBranchementVue(unittest.TestCase):

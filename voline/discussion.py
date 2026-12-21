@@ -89,10 +89,12 @@ class Discussion:
         vue = self._lire_vue_marche()
         if vue:
             texte_envoye = (
-                "[Ton ecran en ce moment — la vue que Stella te partage :]\n"
+                "[Le marche en direct que Stella te lit :]\n"
                 f"{vue}\n\n"
                 "[Vif ne voit pas ce bloc : lui, il voit juste sa question.]\n"
-                f"Question de vif : {texte}")
+                f"Question de vif : {texte}\n"
+                "[Rappel : reponds en une ou deux phrases simples, "
+                "jamais de pave, pas de titres ni de listes.]")
         try:
             reponse = self.cerveau.generer(texte_envoye,
                                            historique=historique,
