@@ -58,8 +58,9 @@ def decrire(symbole: str, intervalle: str, bougies: list,
     mouvement = "stable" if sens == "stable" \
         else f"{sens} de {variation:+.2f} % sur les dernieres bougies"
     lignes = [
-        "Vue du marche en direct (ce que montre le graphique de "
-        "Stella en ce moment) :",
+        "OUI, tu as acces au marche en direct : voici ce que montre "
+        "le graphique de Stella en ce moment. Ces chiffres sont "
+        "vrais, ils viennent du flux eToro en temps reel :",
         f"- {symbole} en {intervalle} : dernier prix "
         f"{_nombre(prix)} ({mouvement})",
     ]
@@ -75,6 +76,7 @@ def decrire(symbole: str, intervalle: str, bougies: list,
             f"- bougie en cours ({derniere.get('heure', '?')}) : "
             f"ouverte a {_nombre(derniere_ouverte)}, {couleur}")
     lignes.append(
-        "- Ces prix sont ceux de maintenant. Si la question porte sur "
-        "le marche, reponds avec eux.")
+        "- Tu vois bien le marche : ces prix sont vrais et en direct. "
+        "Si la question porte sur le marche, reponds avec eux, sans "
+        "dire que tu n'y as pas acces.")
     return "\n".join(lignes)
