@@ -4,7 +4,7 @@ Contrairement a Yahoo (sans cle mais avec 1 a 15 min de retard),
 cTrader donne les prix du broker au tick, et des bougies 4h natives.
 
 Ce qu'il faut avant que ce robinet coule :
-  - le paquet officiel :  pip install ctrader-open-api  ;
+  - la bibliotheque protobuf :  pip install protobuf==3.20.1
   - une application validee sur https://openapi.ctrader.com/apps ;
   - ses deux cles dans config.json :
       "ctrader_client_id": "...", "ctrader_client_secret": "..." ;
@@ -31,13 +31,23 @@ import urllib.request
 from voline import configuration
 
 try:
-    from ctrader_open_api.messages import OpenApiCommonMessages_pb2 as _commun
-    from ctrader_open_api.messages import OpenApiMessages_pb2 as _msgs
-    from ctrader_open_api.messages.OpenApiModelMessages_pb2 import (
+    # Les messages embarques dans VOLINE : il suffit de protobuf.
+    from voline.bourse.messages_cctrader import (
+        OpenApiCommonMessages_pb2 as _commun)
+    from voline.bourse.messages_cctrader import OpenApiMessages_pb2 as _msgs
+    from voline.bourse.messages_cctrader.OpenApiModelMessages_pb2 import (
         ProtoOATrendbarPeriod)
     _PAQUET_OK = True
-except ImportError:  # le paquet n'est pas installe : Yahoo prendra le relais
-    _PAQUET_OK = False
+except ImportError:
+    try:  # sinon, le paquet officiel complet s'il est installe
+        from ctrader_open_api.messages import (
+            OpenApiCommonMessages_pb2 as _commun)
+        from ctrader_open_api.messages import OpenApiMessages_pb2 as _msgs
+        from ctrader_open_api.messages.OpenApiModelMessages_pb2 import (
+            ProtoOATrendbarPeriod)
+        _PAQUET_OK = True
+    except ImportError:  # ni l'un ni l'autre : Yahoo prendra le relais
+        _PAQUET_OK = False
 
 URL_AUTH = "https://openapi.ctrader.com/apps/auth"
 URL_JETON = "https://openapi.ctrader.com/apps/token"
@@ -286,8 +296,8 @@ def telecharger_chandeliers(symbole: str, intervalle: str = "15m",
     Yahoo et affichera la raison."""
     if not _PAQUET_OK:
         raise RuntimeError(
-            "Le paquet cTrader n'est pas installe : ouvre une console "
-            "et tape  pip install ctrader-open-api")
+            "La bibliotheque protobuf est absente : ouvre une console "
+            "et tape  pip install protobuf==3.20.1")
     if config is None:
         config = configuration.charger_config()
     k = cles(config)
