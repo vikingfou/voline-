@@ -82,11 +82,20 @@ class Discussion:
         if historique and historique[-1].get("contenu", "").strip() == texte.strip():
             historique = historique[:-1]
         contexte = self.carnet.en_resume()
+        # La vue du marche part DANS le message de la question, pas
+        # dans le gros bloc systeme : un petit cerveau GGUF lit bien
+        # le dernier message, et souvent oubli le systeme.
+        texte_envoye = texte
         vue = self._lire_vue_marche()
         if vue:
-            contexte = f"{contexte}\n\n{vue}" if contexte else vue
+            texte_envoye = (
+                "[Ton ecran en ce moment — la vue que Stella te partage :]\n"
+                f"{vue}\n\n"
+                "[Vif ne voit pas ce bloc : lui, il voit juste sa question.]\n"
+                f"Question de vif : {texte}")
         try:
-            reponse = self.cerveau.generer(texte, historique=historique,
+            reponse = self.cerveau.generer(texte_envoye,
+                                           historique=historique,
                                            contexte=contexte)
         except Exception as erreur:
             # On explique pourquoi le cerveau se tait au lieu de

@@ -115,7 +115,11 @@ def intention(phrase: str) -> dict:
         # question ou une longue réflexion doit partir au cerveau).
         une_lecon = (sujet and contenu
                      and "?" not in phrase
-                     and len(sujet.split()) <= MAX_MOTS_SUJET_AFFIRMATION)
+                     and len(sujet.split()) <= MAX_MOTS_SUJET_AFFIRMATION
+                     # « le prix, c'est combien » n'est pas une leçon :
+                     # un mot interrogatif quelque part dans la phrase
+                     # veut dire une question, pas un cours.
+                     and not contient_interrogatif(phrase))
         if une_lecon:
             return {"type": "affirmation", "sujet": sujet, "definition": contenu}
 
@@ -136,6 +140,20 @@ def commence_par_interrogatif(sujet: str) -> bool:
     premiers = sujet.split()[:2] if sujet else []
     return any(mot in ("quoi", "que", "qui", "comment", "pourquoi",
                        "signifie", "dire") for mot in premiers)
+
+
+MOTS_INTERROGATIFS = {"combien", "pourquoi", "comment", "quand",
+                      "quel", "quelle", "quels", "quelles"}
+# Pas de « qui » : dans « animal qui chasse » c'est un pronom relatif,
+# pas une question (cas réel de vif : « le félin est un animal qui
+# chasse » est une vraie leçon).
+
+
+def contient_interrogatif(phrase: str) -> bool:
+    """Vrai si un mot interrogatif traîne dans la phrase (comparé
+    sans accents : « où » écrit « ou » reste ambigu et est ignoré)."""
+    return any(mot in MOTS_INTERROGATIFS
+               for mot in normaliser(phrase).split())
 
 
 def nettoyer_sujet(sujet: str) -> str:

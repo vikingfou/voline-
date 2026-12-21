@@ -106,6 +106,21 @@ class TestIntentions(unittest.TestCase):
         self.assertEqual(intention("tu penses que c'est vrai ?")["type"],
                          "inconnu")
 
+    def test_les_questions_deguisees_ne_sont_pas_des_lecons(self):
+        """« le prix là, c'est combien » ressemble à « X c'est Y » :
+        c'est pourtant une question (cas réel de vif dans Stella, elle
+        avait voulu l'« enregistrer »)."""
+        self.assertEqual(intention("le prix là, c'est combien")["type"],
+                         "inconnu")
+        self.assertEqual(intention("le nasdaq c'est quel niveau")["type"],
+                         "inconnu")
+        self.assertEqual(
+            intention("ton graphique c'est comment en ce moment")["type"],
+            "inconnu")
+        # une vraie leçon sans mot interrogatif reste une leçon
+        self.assertEqual(intention("le nasdaq est un indice")["type"],
+                         "affirmation")
+
     def test_validation_et_contradiction(self):
         self.assertEqual(intention("c'est vrai")["type"], "validation")
         self.assertEqual(intention("exact")["type"], "validation")

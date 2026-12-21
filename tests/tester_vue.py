@@ -64,15 +64,17 @@ class TesterVue(unittest.TestCase):
 class TesterBranchementVue(unittest.TestCase):
     """La vue doit arriver jusqu'au cerveau, melangee au carnet."""
 
-    def test_la_vue_marche_part_au_cerveau(self):
+    def test_la_vue_marche_part_au_cerveau_dans_la_question(self):
         import tempfile
         from voline.discussion import Discussion
 
         class FauxCerveau:
             def __init__(self):
+                self.question_recue = None
                 self.contexte_recu = None
 
             def generer(self, texte, historique=None, contexte=""):
+                self.question_recue = texte
                 self.contexte_recu = contexte
                 return "D'accord."
 
@@ -82,8 +84,18 @@ class TesterBranchementVue(unittest.TestCase):
                 dossier_donnees=os.path.join(dossier, "data"),
                 cerveau=FauxCerveau())
             discussion.vue_marche = lambda: "VUE TEST : prix 123,45"
-            discussion.traiter("salut")
-            self.assertIn("VUE TEST", discussion.cerveau.contexte_recu)
+            discussion.traiter("tu as acces au graphique ?")
+            # La vue est dans le message (lisible par un petit cerveau)...
+            self.assertIn("VUE TEST", discussion.cerveau.question_recue)
+            # ...et la question de vif reste visible a la fin.
+            self.assertIn("tu as acces au graphique ?",
+                          discussion.cerveau.question_recue)
+            # La memoire, elle, retient la question d'origine, sans la vue
+            # (les derniers echanges sont [question vif, reponse voline]).
+            derniers = discussion.memoire.derniers(2)
+            self.assertEqual(derniers[0]["contenu"],
+                             "tu as acces au graphique ?")
+            self.assertEqual(derniers[0]["role"], "utilisateur")
 
     def test_une_vue_en_panne_ne_tue_pas_la_conversation(self):
         import tempfile
