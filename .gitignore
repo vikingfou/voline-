@@ -9,3 +9,4 @@ frwiktionary.xml.bz2
 *.sqlite
 *.sqlite.gz
 conversations_source.txt
+bases/cctrader_jeton.json

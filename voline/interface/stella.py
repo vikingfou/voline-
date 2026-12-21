@@ -196,14 +196,40 @@ class Stella:
 
     def _telecharger_graphique(self, symbole: str, intervalle: str):
         try:
-            bougies = donnees_bourse.telecharger_chandeliers(symbole,
-                                                             intervalle)
+            bougies = self._bougies_de_la_source(symbole, intervalle)
         except Exception as erreur:
             bougies, erreur_texte = None, str(erreur)
         else:
             erreur_texte = None
         self.racine.after(0, self._afficher_bougies, symbole, intervalle,
                           bougies, erreur_texte)
+
+    def _bougies_de_la_source(self, symbole: str, intervalle: str):
+        """D'abord cTrader (prix du broker, en direct) si vif a range
+        ses cles dans config.json ; sinon, ou si cTrader bronche,
+        Yahoo Finance prend le relais."""
+        erreurs = []
+        try:
+            from voline.bourse import cctrader
+            config = self.discussion.config if hasattr(
+                self.discussion, "config") else None
+            if config is None:
+                from voline.configuration import charger_config
+                config = charger_config()
+            if cctrader.est_configure(config):
+                try:
+                    return cctrader.telecharger_chandeliers(
+                        symbole, intervalle, config)
+                except Exception as erreur:
+                    erreurs.append(f"cTrader : {erreur}")
+        except ImportError:
+            pass
+        try:
+            return donnees_bourse.telecharger_chandeliers(symbole,
+                                                          intervalle)
+        except Exception as erreur:
+            erreurs.append(f"Yahoo : {erreur}")
+            raise RuntimeError("\n".join(erreurs)) from erreur
 
     def _afficher_bougies(self, symbole: str, intervalle: str,
                           bougies, erreur_texte):

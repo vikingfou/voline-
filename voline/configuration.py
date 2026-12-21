@@ -34,6 +34,16 @@ DEFAUTS = {
     "gpu": -1,
     # 0 = laisse llama.cpp choisir (autant de fils que de coeurs).
     "threads": 0,
+    # ---- cTrader (prix du broker en direct pour le graphique) ----------
+    # Les cles de ton application https://openapi.ctrader.com/apps.
+    # Laisse vides pour rester sur Yahoo Finance (sans cle, sans compte).
+    "ctrader_client_id": "",
+    "ctrader_client_secret": "",
+    # L'URL de redirection DECLAREE dans ton application cTrader
+    # (sans slash final, ex : http://localhost:8899).
+    "ctrader_redirect_uri": "http://localhost:8899",
+    # "demo" ou "reel" : le type de compte utilise pour lire les prix.
+    "ctrader_compte": "demo",
 }
 
 
