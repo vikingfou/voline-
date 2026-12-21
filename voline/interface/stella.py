@@ -73,6 +73,8 @@ class Stella:
         principal = tk.Frame(self.racine, bg=COULEURS["fond"])
         principal.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
         principal.columnconfigure(0, weight=1)
+        principal.columnconfigure(1, weight=0,
+                                  minsize=LARGEUR_COLONNE_DROITE)
         principal.rowconfigure(0, weight=1)
 
         # --- colonne de gauche : graphique + capital virtuel ---------------
@@ -95,8 +97,6 @@ class Stella:
         droite.grid(row=0, column=1, sticky="nsew")
         droite.rowconfigure(1, weight=1)
         droite.columnconfigure(0, weight=1)
-        droite.configure(width=LARGEUR_COLONNE_DROITE)
-        droite.grid_propagate(False)
 
         cadre_historique = self._panneau(droite, "Historique")
         cadre_historique.grid(row=0, column=0, sticky="nsew")
@@ -183,7 +183,13 @@ class Stella:
     # ---- zone tchat (des maintenant branchee au cerveau) ---------------------
 
     def _construire_tchat(self, cadre):
-        # pack ici, car le titre du panneau est deja place avec pack.
+        # L'ordre d'empilement compte : on place d'abord la ligne de
+        # saisie en bas (side="bottom"), PUIS la zone des messages qui
+        # prend tout le reste. Comme ca la saisie reste toujours
+        # visible, meme quand la fenetre est petite.
+        bas = tk.Frame(cadre, bg=COULEURS["panneau"])
+        bas.pack(side="bottom", fill="x", padx=10, pady=(0, 10))
+
         boite = tk.Frame(cadre, bg=COULEURS["panneau"])
         boite.pack(fill="both", expand=True, padx=10, pady=(0, 8))
         boite.rowconfigure(0, weight=1)
@@ -202,9 +208,6 @@ class Stella:
                               ("systeme", COULEURS["sombre"])):
             self.messages.tag_configure(role, foreground=couleur)
 
-        bas = tk.Frame(cadre, bg=COULEURS["panneau"])
-        bas.pack(fill="x", padx=10, pady=(0, 10))
-        bas.columnconfigure(0, weight=1)
         self.champ = tk.Entry(
             bas, bg=COULEURS["saisie"], fg=COULEURS["texte"], font=POLICE,
             insertbackground=COULEURS["texte"], relief="flat",
