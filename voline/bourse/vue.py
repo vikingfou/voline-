@@ -1,0 +1,80 @@
+"""La vue du marche : ce que VOLINE voit quand elle regarde le
+graphique de Stella.
+
+Stella tient les bougies a jour (REST toutes les 30 s + le flux temps
+reel qui fait vivre la derniere). Quand vif parle a VOLINE, on glisse
+dans son contexte un petit texte factuel qui decrit ce qu'elle voit :
+dernier prix, variation recente, plus haut, plus bas. Comme ca, quand
+vif demande « c'est ou le nasdaq ? », elle repond avec les prix de
+maintenant, pas de la devinette.
+
+Fonctions pures : testables hors ligne, sans connexion ni fenetre.
+"""
+
+SECONDES_PAR_UNITE = {"m": 60, "h": 3600}
+
+
+def _nombre(valeur) -> str:
+    """Un prix lisible : deux decimales, separateur a la francaise
+    (« 84 050,25 »)."""
+    return f"{valeur:,.2f}".replace(",", " ").replace(".", ",")
+
+
+def _variation(bougies: list, fenetre: int = 20) -> float:
+    """La variation en pour cent entre la bougie d'il y a « fenetre »
+    et la derniere (fermeture contre fermeture). 0.0 si trop peu de
+    bougies pour comparer."""
+    if len(bougies) < 2:
+        return 0.0
+    depart = bougies[max(0, len(bougies) - 1 - fenetre)]
+    ancien = depart.get("fermeture")
+    recent = bougies[-1].get("fermeture")
+    if not ancien or not recent:
+        return 0.0
+    return (recent - ancien) / ancien * 100.0
+
+
+def decrire(symbole: str, intervalle: str, bougies: list,
+            dernier_prix=None) -> str:
+    """Le texte que VOLINE lit a chaque question : l'etat du marche
+    vu par Stella, en direct. Chaine vide si rien a voir."""
+    if not bougies:
+        return ""
+    derniere = bougies[-1]
+    prix = dernier_prix if dernier_prix is not None \
+        else derniere.get("fermeture")
+    if prix is None:
+        return ""
+    hauts = [b.get("haut") for b in bougies if b.get("haut") is not None]
+    bas = [b.get("bas") for b in bougies if b.get("bas") is not None]
+    variation = _variation(bougies)
+
+    sens = "stable"
+    if variation > 0.05:
+        sens = "en hausse"
+    elif variation < -0.05:
+        sens = "en baisse"
+
+    mouvement = "stable" if sens == "stable" \
+        else f"{sens} de {variation:+.2f} % sur les dernieres bougies"
+    lignes = [
+        "Vue du marche en direct (ce que montre le graphique de "
+        "Stella en ce moment) :",
+        f"- {symbole} en {intervalle} : dernier prix "
+        f"{_nombre(prix)} ({mouvement})",
+    ]
+    if hauts:
+        lignes.append(f"- plus haut de la fenetre : {_nombre(max(hauts))}")
+    if bas:
+        lignes.append(f"- plus bas de la fenetre : {_nombre(min(bas))}")
+    derniere_ouverte = derniere.get("ouverture")
+    if derniere_ouverte is not None:
+        couleur = "verte (le prix monte)" \
+            if prix >= derniere_ouverte else "rouge (le prix descend)"
+        lignes.append(
+            f"- bougie en cours ({derniere.get('heure', '?')}) : "
+            f"ouverte a {_nombre(derniere_ouverte)}, {couleur}")
+    lignes.append(
+        "- Ces prix sont ceux de maintenant. Si la question porte sur "
+        "le marche, reponds avec eux.")
+    return "\n".join(lignes)

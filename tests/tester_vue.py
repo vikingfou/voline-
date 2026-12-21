@@ -1,0 +1,110 @@
+"""Tests de la vue du marche : le texte que VOLINE lit, purement
+hors ligne (des bougies en entree, une description en sortie)."""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from voline.bourse import vue
+
+BOUGIES_HAUSSE = [
+    {"heure": "05/03 10:00", "ouverture": 100.0, "haut": 101.0,
+     "bas": 99.0, "fermeture": 100.5},
+    {"heure": "05/03 10:15", "ouverture": 100.5, "haut": 103.0,
+     "bas": 100.2, "fermeture": 102.0},
+    {"heure": "05/03 10:30", "ouverture": 102.0, "haut": 104.0,
+     "bas": 101.5, "fermeture": 103.5},
+]
+
+BOUGIES_BAISSE = [
+    {"heure": "05/03 10:00", "ouverture": 104.0, "haut": 104.5,
+     "bas": 102.0, "fermeture": 103.0},
+    {"heure": "05/03 10:15", "ouverture": 103.0, "haut": 103.2,
+     "bas": 101.0, "fermeture": 101.5},
+    {"heure": "05/03 10:30", "ouverture": 101.5, "haut": 101.6,
+     "bas": 99.0, "fermeture": 100.0},
+]
+
+
+class TesterVue(unittest.TestCase):
+    def test_la_vue_decrit_la_hausse(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_HAUSSE)
+        self.assertIn("NSDQ100", texte)
+        self.assertIn("15m", texte)
+        self.assertIn("103,50", texte)        # dernier prix
+        self.assertIn("en hausse", texte)
+        self.assertIn("104,00", texte)        # plus haut
+        self.assertIn("99,00", texte)         # plus bas
+
+    def test_la_vue_decrit_la_baisse(self):
+        texte = vue.decrire("^NDX", "1h", BOUGIES_BAISSE)
+        self.assertIn("en baisse", texte)
+        self.assertIn("rouge", texte)         # la bougie en cours
+
+    def test_le_prix_vivant_gagne_sur_la_fermeture(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_HAUSSE,
+                            dernier_prix=105.25)
+        self.assertIn("105,25", texte)
+
+    def test_sans_bougies_la_vue_est_vide(self):
+        self.assertEqual(vue.decrire("NSDQ100", "15m", []), "")
+        self.assertEqual(vue.decrire("NSDQ100", "15m", [], None), "")
+
+    def test_une_seule_bougie_ne_plante_pas(self):
+        texte = vue.decrire("BTC", "1m",
+                            [{"heure": "05/03 10:30", "ouverture": 84000.0,
+                              "haut": 84100.0, "bas": 83900.0,
+                              "fermeture": 84050.0}])
+        self.assertIn("BTC", texte)
+        self.assertIn("84 050,00", texte)
+
+
+class TesterBranchementVue(unittest.TestCase):
+    """La vue doit arriver jusqu'au cerveau, melangee au carnet."""
+
+    def test_la_vue_marche_part_au_cerveau(self):
+        import tempfile
+        from voline.discussion import Discussion
+
+        class FauxCerveau:
+            def __init__(self):
+                self.contexte_recu = None
+
+            def generer(self, texte, historique=None, contexte=""):
+                self.contexte_recu = contexte
+                return "D'accord."
+
+        with tempfile.TemporaryDirectory() as dossier:
+            discussion = Discussion(
+                dossier_bases=os.path.join(dossier, "bases"),
+                dossier_donnees=os.path.join(dossier, "data"),
+                cerveau=FauxCerveau())
+            discussion.vue_marche = lambda: "VUE TEST : prix 123,45"
+            discussion.traiter("salut")
+            self.assertIn("VUE TEST", discussion.cerveau.contexte_recu)
+
+    def test_une_vue_en_panne_ne_tue_pas_la_conversation(self):
+        import tempfile
+        from voline.discussion import Discussion
+
+        class FauxCerveau:
+            def generer(self, texte, historique=None, contexte=""):
+                return "Je suis la."
+
+        def vue_cassée():
+            raise RuntimeError("boom")
+
+        with tempfile.TemporaryDirectory() as dossier:
+            discussion = Discussion(
+                dossier_bases=os.path.join(dossier, "bases"),
+                dossier_donnees=os.path.join(dossier, "data"),
+                cerveau=FauxCerveau())
+            discussion.vue_marche = vue_cassée
+            reponse = discussion.traiter("salut")
+            self.assertEqual(reponse, "Je suis la.")
+
+
+if __name__ == "__main__":
+    unittest.main()

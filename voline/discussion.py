@@ -66,6 +66,10 @@ class Discussion:
         # Le dernier mot connu qu'elle a expliqué, pour éviter de
         # répéter la même tournure si on redemande tout de suite (étape 4).
         self.dernier_mot_connu = None
+        # La vue du marche en direct : une fonction (posee par Stella)
+        # qui decrit ce que montre le graphique en ce moment. Glissee
+        # au cerveau a chaque question, avec le carnet de vif.
+        self.vue_marche = None
 
     # ---- cerveau GGUF -------------------------------------------------------
 
@@ -77,9 +81,13 @@ class Discussion:
         # on la retire pour ne pas la donner deux fois.
         if historique and historique[-1].get("contenu", "").strip() == texte.strip():
             historique = historique[:-1]
+        contexte = self.carnet.en_resume()
+        vue = self._lire_vue_marche()
+        if vue:
+            contexte = f"{contexte}\n\n{vue}" if contexte else vue
         try:
             reponse = self.cerveau.generer(texte, historique=historique,
-                                           contexte=self.carnet.en_resume())
+                                           contexte=contexte)
         except Exception as erreur:
             # On explique pourquoi le cerveau se tait au lieu de
             # laisser le repli fait main passer pour un choix.
@@ -87,6 +95,17 @@ class Discussion:
             reponse = ""
         return reponse or self._repondre_inconnu(
             {"type": "inconnu", "phrase": texte})
+
+    def _lire_vue_marche(self) -> str:
+        """Ce que Stella voit en ce moment (dernier prix, tendance...).
+        Jamais une erreur de la vue ne doit tuer la conversation."""
+        if self.vue_marche is None:
+            return ""
+        try:
+            return self.vue_marche() or ""
+        except Exception as erreur:
+            print(f"[Vue du marche muette] {erreur}", file=sys.stderr)
+            return ""
 
     # ---- boucle principale --------------------------------------------------
 

@@ -172,6 +172,7 @@ class Stella:
         self._identifiants = {}        # symbole -> instrumentId eToro
         self._bougies = []
         self._derniere_peinture = 0.0
+        self._dernier_prix_vivant = None   # le prix du flux, s'il vit
 
     def _marquer_intervalle(self):
         """Le timeframe choisi en violet, les autres discrets."""
@@ -315,6 +316,7 @@ class Stella:
         if not self._bougies:
             return
         self._bougies = etoro_flux.faire_vivre(self._bougies, prix)
+        self._dernier_prix_vivant = prix["dernier"]
         maintenant = time.monotonic()
         if maintenant - self._derniere_peinture < 0.3:
             return
@@ -464,9 +466,22 @@ class Stella:
         self.afficher(phraseur.reponse_salutation(prenom), "voline")
 
     def ouvrir(self):
+        # VOLINE obtient le libre acces a ce que montre le graphique :
+        # a chaque question, elle lira l'etat du marche en direct.
+        self.discussion.vue_marche = self._vue_marche
         self.saluer()
         self.charger_graphique()
         self.racine.mainloop()
+
+    def _vue_marche(self) -> str:
+        """Ce que VOLINE "voit" : la description du graphique en
+        cours, dernier prix vivant inclus (appele par le cerveau)."""
+        if not self._bougies:
+            return ""
+        from voline.bourse import vue
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        return vue.decrire(symbole, self.intervalle, self._bougies,
+                           self._dernier_prix_vivant)
 
     def quitter(self):
         self._arreter_flux()
