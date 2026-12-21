@@ -25,8 +25,9 @@ DEFAUTS = {
     # Creativite : 0.7-0.9 = vivant, > 1.0 = delire.
     "temperature": 0.8,
     "top_p": 0.95,
-    # Longueur maximale d'une reponse (en jetons).
-    "max_reponse": 512,
+    # Longueur maximale d'une reponse (en jetons). 800 = elle peut
+    # finir ses phrases (512 la coupait parfois en plein milieu).
+    "max_reponse": 800,
     # Combien d'echanges precedents Voline relit avant de repondre.
     "nb_echanges_memoire": 8,
     # -1 = tout le cerveau sur la carte graphique (lecteur CUDA requis),
@@ -66,3 +67,24 @@ def charger_config() -> dict:
         except (OSError, ValueError):
             pass  # config.json illisible : on garde les defauts
     return config
+
+
+def enregistrer_valeurs(valeurs: dict):
+    """Range des cles dans config.json sans ecraser les autres (les
+    cles eToro de vif, par exemple, restent bien au chaud)."""
+    chemin = resoudre_chemin("config.json")
+    lu = {}
+    if os.path.isfile(chemin):
+        try:
+            with open(chemin, "r", encoding="utf-8") as fichier:
+                lu = json.load(fichier)
+        except (OSError, ValueError):
+            lu = {}
+    if not isinstance(lu, dict):
+        lu = {}
+    lu.update(valeurs)
+    try:
+        with open(chemin, "w", encoding="utf-8") as fichier:
+            json.dump(lu, fichier, indent=2, ensure_ascii=False)
+    except OSError:
+        pass  # disque plein ou dossier protege : on reessaiera plus tard

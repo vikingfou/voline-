@@ -221,5 +221,66 @@ class TesterFilsMultiples(unittest.TestCase):
         self.assertTrue(reponses[0])
 
 
+
+
+class TesterActionIndicateurs(unittest.TestCase):
+    """La main des indicateurs : Stella la pose, vif OU VOLINE la
+    fait travailler, et le cerveau n'y coupe pas."""
+
+    def setUp(self):
+        self.dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dossier.cleanup)
+        self.discussion = Discussion(
+            dossier_bases=os.path.join(self.dossier.name, "bases"),
+            dossier_donnees=os.path.join(self.dossier.name, "data"))
+        self.recu = []
+        self.reponse_main = "C'est fait : RSI(21) est sur le graphique."
+
+        def fausse_main(texte):
+            # Comme la vraie main de Stella : elle repond seulement
+            # quand la phrase est un vrai ordre de reglage.
+            self.recu.append(texte)
+            from voline.bourse import indicateurs
+            if indicateurs.traduire_ordre_indicateur(texte) is None:
+                return None
+            return self.reponse_main
+
+        self.discussion.action_indicateurs = fausse_main
+
+    def test_l_ordre_de_vif_va_a_la_main_sans_passer_par_le_cerveau(self):
+        reponse = self.discussion.traiter("met le rsi a 21")
+        self.assertEqual(self.recu, ["met le rsi a 21"])
+        self.assertEqual(reponse, self.reponse_main)
+        # l'echange est quand meme retenu dans la memoire
+        derniers = self.discussion.memoire.derniers(2)
+        self.assertEqual(derniers[0]["contenu"], "met le rsi a 21")
+        self.assertEqual(derniers[1]["contenu"], self.reponse_main)
+
+    def test_la_main_rend_none_la_conversation_continue_normalement(self):
+        self.reponse_main = None
+        reponse = self.discussion.traiter("bonjour")
+        self.assertTrue(reponse)          # une vraie reponse de salutation
+        self.assertEqual(self.recu, ["bonjour"])
+
+    def test_sans_main_posee_rien_ne_plante(self):
+        self.discussion.action_indicateurs = None
+        self.assertTrue(self.discussion.traiter("bonjour"))
+
+    def test_une_main_en_panne_ne_tue_pas_la_conversation(self):
+        def main_cassee(texte):
+            raise RuntimeError("boom")
+        self.discussion.action_indicateurs = main_cassee
+        self.assertTrue(self.discussion.traiter("bonjour"))
+
+    def test_le_reglage_annonce_par_le_cerveau_est_execute(self):
+        class FauxCerveau:
+            def generer(self, texte, historique=None, contexte=""):
+                return "Je mets le RSI a 21 pour toi."
+        self.discussion.cerveau = FauxCerveau()
+        reponse = self.discussion.traiter("j aimerais regler le graphique")
+        self.assertIn("Je mets le RSI a 21 pour toi.", reponse)
+        self.assertIn("C'est fait", reponse)   # la main a bien suivi
+
+
 if __name__ == "__main__":
     unittest.main()

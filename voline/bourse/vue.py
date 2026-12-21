@@ -36,10 +36,86 @@ def _variation(bougies: list, fenetre: int = 20) -> float:
     return (recent - ancien) / ancien * 100.0
 
 
+def _decimal(valeur: float) -> str:
+    """Un petit nombre d'indicateur, deux decimales a la francaise."""
+    return _nombre(valeur)
+
+
+def lignes_indicateurs(bougies: list, reglages: dict,
+                       prix=None) -> list:
+    """Une ligne par indicateur ACTIF sur le graphique, avec ses
+    parametres et sa valeur du moment (« RSI(21) : 52,3 ») : VOLINE
+    sait ainsi ce qu'elle voit et ce qu'elle a le droit de regler.
+    Vide si aucun indicateur n'est affiche."""
+    if not reglages:
+        return []
+    lignes = []
+    reglage = reglages.get("rsi") or {}
+    if reglage.get("actif"):
+        periode = int(reglage.get("periode", indicateurs.PERIODE_RSI))
+        valeur = indicateurs.rsi(bougies, periode)
+        if valeur is not None:
+            lignes.append(
+                f"- RSI({periode}) : {valeur:.1f}".replace(".", ",")
+                + f" ({indicateurs.zone_rsi(valeur)})")
+    reglage = reglages.get("mm") or {}
+    if reglage.get("actif"):
+        periode = int(reglage.get("periode", indicateurs.PERIODE_MM))
+        mm = indicateurs.moyenne_mobile(bougies, periode)
+        if mm is not None:
+            if prix is not None:
+                position = "au-dessus" if prix >= mm else "en dessous"
+                lignes.append(
+                    f"- MM({periode}) : {_decimal(mm)} "
+                    f"(le prix est {position})")
+            else:
+                lignes.append(f"- MM({periode}) : {_decimal(mm)}")
+    reglage = reglages.get("bollinger") or {}
+    if reglage.get("actif"):
+        periode = int(reglage.get("periode", 20))
+        ecarts = reglage.get("ecarts", 2)
+        bandes = indicateurs.bollinger(bougies, periode, float(ecarts))
+        haute, basse = bandes["superieure"][-1], bandes["inferieure"][-1]
+        if haute is not None and basse is not None:
+            lignes.append(
+                f"- Bollinger({periode}, {ecarts}) : bande superieure "
+                f"{_decimal(haute)}, bande inferieure {_decimal(basse)}")
+    reglage = reglages.get("macd") or {}
+    if reglage.get("actif"):
+        rapide = int(reglage.get("rapide", 12))
+        lente = int(reglage.get("lente", 26))
+        signal = int(reglage.get("signal", 9))
+        valeurs = indicateurs.macd(bougies, rapide, lente, signal)
+        ligne = valeurs["ligne"][-1]
+        if ligne is not None:
+            morceaux = [f"ligne {_decimal(ligne)}"]
+            for nom in ("signal", "histogramme"):
+                valeur = valeurs[nom][-1]
+                if valeur is not None:
+                    morceaux.append(f"{nom} {_decimal(valeur)}")
+            lignes.append(f"- MACD({rapide},{lente},{signal}) : "
+                          + ", ".join(morceaux))
+    reglage = reglages.get("stochastique") or {}
+    if reglage.get("actif"):
+        periode = int(reglage.get("periode", 14))
+        lissage = int(reglage.get("lissage", 3))
+        valeurs = indicateurs.stochastique(bougies, periode, lissage)
+        k = valeurs["k"][-1]
+        if k is not None:
+            lignes.append(
+                f"- Stochastique({periode},{lissage}) : %K "
+                f"{k:.1f}".replace(".", ",")
+                + f", %D {valeurs['d'][-1]:.1f}".replace(".", ","))
+    return lignes
+
+
 def decrire(symbole: str, intervalle: str, bougies: list,
-            dernier_prix=None) -> str:
+            dernier_prix=None, reglages=None) -> str:
     """Le texte que VOLINE lit a chaque question : l'etat du marche
-    vu par Stella, en direct. Chaine vide si rien a voir."""
+    vu par Stella, en direct. Avec « reglages », la liste des
+    indicateurs affiches et de leurs parametres s'ajoute : elle sait
+    ce qu'elle voit et ce qu'elle peut modifier. Chaine vide si rien
+    a voir."""
     if not bougies:
         return ""
     derniere = bougies[-1]
@@ -71,16 +147,25 @@ def decrire(symbole: str, intervalle: str, bougies: list,
         lignes.append(f"- plus haut de la fenetre : {_nombre(max(hauts))}")
     if bas:
         lignes.append(f"- plus bas de la fenetre : {_nombre(min(bas))}")
-    rsi_valeur = indicateurs.rsi(bougies)
-    if rsi_valeur is not None:
+    if reglages is None:
+        # Sans reglages (anciens appels, tests) : RSI(14) et MM20, les
+        # indicateurs du depart.
+        rsi_valeur = indicateurs.rsi(bougies)
+        if rsi_valeur is not None:
+            lignes.append(
+                f"- RSI(14) : {rsi_valeur:.1f} "
+                f"({indicateurs.zone_rsi(rsi_valeur)})")
+        mm = indicateurs.moyenne_mobile(bougies)
+        if mm is not None:
+            position = "au-dessus" if prix >= mm else "en dessous"
+            lignes.append(
+                f"- MM20 : {_nombre(mm)} (le prix est {position})")
+    else:
+        lignes.extend(lignes_indicateurs(bougies, reglages, prix))
         lignes.append(
-            f"- RSI(14) : {rsi_valeur:.1f} "
-            f"({indicateurs.zone_rsi(rsi_valeur)})")
-    mm = indicateurs.moyenne_mobile(bougies)
-    if mm is not None:
-        position = "au-dessus" if prix >= mm else "en dessous"
-        lignes.append(
-            f"- MM20 : {_nombre(mm)} (le prix est {position})")
+            "- Tu peux regler ces indicateurs (valeurs et activation) "
+            "quand vif te le demande : « mets le rsi a 21 », « active "
+            "le macd », « desactive les bandes de bollinger ».")
     derniere_ouverte = derniere.get("ouverture")
     if derniere_ouverte is not None:
         couleur = "verte (le prix monte)" \

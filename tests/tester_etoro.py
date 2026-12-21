@@ -64,6 +64,16 @@ class TesterEtoro(unittest.TestCase):
         self.assertAlmostEqual(bougies[0]["fermeture"], 1.70253)
         self.assertIn("heure", bougies[0])
 
+    def test_le_volume_est_garde_quand_etoro_le_donne(self):
+        texte = CHANDELIERS.replace('"volume": 0}', '"volume": 12345}')
+        bougies = etoro.lire_bougies(texte)
+        self.assertAlmostEqual(bougies[0]["volume"], 12345.0)
+
+    def test_volume_absent_vaut_zero_sans_planter(self):
+        texte = CHANDELIERS.replace(', "volume": 0}', '}')
+        bougies = etoro.lire_bougies(texte)
+        self.assertAlmostEqual(bougies[0]["volume"], 0.0)
+
     def test_reponse_vide_rend_liste_vide(self):
         self.assertEqual(etoro.lire_bougies("{}"), [])
         self.assertEqual(etoro.lire_bougies('{"candles": []}'), [])

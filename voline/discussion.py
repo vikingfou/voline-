@@ -70,6 +70,11 @@ class Discussion:
         # qui decrit ce que montre le graphique en ce moment. Glissee
         # au cerveau a chaque question, avec le carnet de vif.
         self.vue_marche = None
+        # La main des indicateurs : une fonction (posee par Stella)
+        # qui regle un indicateur du graphique a partir d'une phrase
+        # (« mets le rsi a 21 ») et rend une confirmation, ou None.
+        # vif et VOLINE l'utilisent toutes les deux.
+        self.action_indicateurs = None
 
     # ---- cerveau GGUF -------------------------------------------------------
 
@@ -104,8 +109,25 @@ class Discussion:
             # laisser le repli fait main passer pour un choix.
             print(f"[Cerveau muet] {erreur}", file=sys.stderr)
             reponse = ""
-        return reponse or self._repondre_inconnu(
+        reponse = reponse or self._repondre_inconnu(
             {"type": "inconnu", "phrase": texte})
+        # Si VOLINE a elle-meme annonce un reglage d'indicateur dans
+        # sa reponse, la main l'execute pour de vrai et le dit.
+        confirmation = self._executer_action_indicateurs(reponse)
+        if confirmation:
+            reponse = f"{reponse}\n({confirmation})"
+        return reponse
+
+    def _executer_action_indicateurs(self, texte: str):
+        """Passe la phrase a la main des indicateurs de Stella. Jamais
+        fatale : si la main dort ou bute, la conversation continue."""
+        if self.action_indicateurs is None:
+            return None
+        try:
+            return self.action_indicateurs(texte)
+        except Exception as erreur:
+            print(f"[Reglage d'indicateur rate] {erreur}", file=sys.stderr)
+            return None
 
     def _lire_vue_marche(self) -> str:
         """Ce que Stella voit en ce moment (dernier prix, tendance...).
@@ -127,6 +149,14 @@ class Discussion:
 
         analyse = intentions.intention(texte)
         self.memoire.ajouter("utilisateur", texte)
+
+        # Les reglages d'indicateurs d'abord : la main les execute
+        # tout de suite, sans passer par le cerveau (tourner un bouton
+        # est un travail de main, pas de cerveau).
+        confirmation = self._executer_action_indicateurs(texte)
+        if confirmation:
+            self.memoire.ajouter("voline", confirmation)
+            return confirmation
 
         # Avec un cerveau GGUF branché, la conversation naturelle lui
         # appartient : l'école, l'apprentissage et la recherche restent

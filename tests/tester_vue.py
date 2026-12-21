@@ -135,5 +135,62 @@ class TesterBranchementVue(unittest.TestCase):
             self.assertEqual(reponse, "Je suis la.")
 
 
+
+class TesterVueAvecReglages(unittest.TestCase):
+    REGLAGES = {
+        "mm": {"actif": True, "periode": 50},
+        "bollinger": {"actif": False, "periode": 20, "ecarts": 2},
+        "volume": {"actif": False},
+        "rsi": {"actif": True, "periode": 21},
+        "macd": {"actif": False, "rapide": 12, "lente": 26, "signal": 9},
+        "stochastique": {"actif": False, "periode": 14, "lissage": 3},
+    }
+
+    def test_les_indicateurs_actifs_annoncent_leurs_parametres(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages=self.REGLAGES)
+        self.assertIn("RSI(21) :", texte)     # pas RSI(14) : le parametre
+        self.assertIn("MM(50) :", texte)      # est celui de vif
+        self.assertNotIn("RSI(14)", texte)
+
+    def test_les_indicateurs_eteints_ne_parlent_pas(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages=self.REGLAGES)
+        self.assertNotIn("MACD", texte)
+        self.assertNotIn("Bollinger", texte)
+        self.assertNotIn("Stochastique", texte)
+
+    def test_elle_sait_qu_elle_peut_regler(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages=self.REGLAGES)
+        self.assertIn("mets le rsi a 21", texte)
+
+    def test_sans_reglages_la_vue_reste_comme_avant(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES)
+        self.assertIn("RSI(14)", texte)
+        self.assertIn("MM20", texte)
+
+    def test_tous_les_indicateurs_actifs_en_meme_temps(self):
+        import copy
+        reglages = copy.deepcopy(self.REGLAGES)
+        for nom in reglages:
+            reglages[nom]["actif"] = True
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages=reglages)
+        for morceau in ("RSI(21)", "MM(50)", "MACD(12,26,9)",
+                        "Bollinger(20, 2)", "Stochastique(14,3)"):
+            self.assertIn(morceau, texte)
+
+
+# 60 bougies : assez pour que tous les indicateurs aient leur
+# historique (le signal du MACD est le plus gourmand).
+BOUGIES_LONGUES = [
+    {"heure": f"05/03 {10 + i // 4:02d}:{(i % 4) * 15:02d}",
+     "ouverture": 100.0 + i, "haut": 100.5 + i, "bas": 99.5 + i,
+     "fermeture": 100.2 + i, "volume": float(1000 + i)}
+    for i in range(60)
+]
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@ import time
 import tkinter as tk
 
 from voline.bourse import etoro_flux
+from voline.bourse import indicateurs
 from voline.bourse.graphique import GraphiqueChandeliers
 from voline.generation import phraseur
 
@@ -44,6 +45,13 @@ INTERVALLES = ("1m", "5m", "10m", "15m", "1h", "4h", "1J", "1S")
 INTERVALLE_DEFAUT = "15m"
 DELAI_MAJ_MS = 30_000            # le graphique se rafraichit tout seul,
                                  # en continu, sans bouton (decide par vif)
+
+# Le volet des indicateurs, a cote des timeframes (decide par vif) :
+# un clic active/desactive, et les valeurs se reglent aussi a la voix
+# (« mets le rsi a 21 »), par vif OU par VOLINE elle-meme.
+LIBELLES_INDICATEURS = {"mm": "MM", "bollinger": "Bollinger",
+                        "volume": "Volume", "rsi": "RSI",
+                        "macd": "MACD", "stochastique": "Stoch"}
 
 
 class Stella:
@@ -157,7 +165,24 @@ class Stella:
         # Pas de bouton Actualiser : le graphique se rafraichit tout
         # seul, en continu (DELAI_MAJ_MS), comme demande par vif.
 
-        # Le canevas peint par notre peintre fait main.
+        # Le volet des indicateurs, juste a cote des timeframes.
+        volet = tk.Frame(self.cadre_graphique, bg=COULEURS["panneau"])
+        volet.pack(fill="x", padx=10, pady=(0, 6))
+        tk.Label(volet, text="Indicateurs :", font=POLICE_PETITE,
+                 fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="left")
+        self.boutons_indicateurs = {}
+        for nom in LIBELLES_INDICATEURS:
+            bouton = tk.Button(
+                volet, text=LIBELLES_INDICATEURS[nom], relief="flat",
+                cursor="hand2", font=POLICE_PETITE, padx=6,
+                command=lambda n=nom: self.basculer_indicateur(n))
+            bouton.pack(side="left", padx=(6, 0))
+            self.boutons_indicateurs[nom] = bouton
+
+        # Le canevas peint par notre peintre fait main. Il se navigue
+        # a la molette (zoom) et au clic-glisser (defilement), comme
+        # chez eToro.
         self.graphique = GraphiqueChandeliers(self.cadre_graphique, COULEURS)
         self.graphique.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
@@ -165,6 +190,11 @@ class Stella:
         self._marquer_intervalle()
         self._chargement_graphique = False
         self._maj_auto = None
+        # Les reglages des indicateurs, repris de config.json s'ils y
+        # sont (vif les y retrouve d'une session a l'autre).
+        self.reglages_indicateurs = indicateurs.completer_reglages(
+            self._config_graphique().get("indicateurs"))
+        self._marquer_indicateurs()
         # Le flux temps reel d'eToro (WebSocket) et son etat.
         self._flux = None
         self._flux_arret = None
@@ -188,6 +218,96 @@ class Stella:
         self.intervalle = nom
         self._marquer_intervalle()
         self.charger_graphique()
+
+    # ---- le volet des indicateurs -------------------------------------------
+
+    def _marquer_indicateurs(self):
+        """Les indicateurs actifs en violet, les autres discrets."""
+        for nom, bouton in self.boutons_indicateurs.items():
+            actif = self.reglages_indicateurs.get(nom, {}).get("actif")
+            bouton.configure(
+                bg=COULEURS["violet"] if actif else COULEURS["panneau_clair"],
+                fg="white" if actif else COULEURS["sombre"])
+
+    def basculer_indicateur(self, nom: str):
+        """Un clic sur le volet : l'indicateur s'allume ou s'eteint."""
+        if nom not in self.reglages_indicateurs:
+            return
+        reglage = self.reglages_indicateurs[nom]
+        reglage["actif"] = not reglage.get("actif")
+        self._marquer_indicateurs()
+        self._sauver_reglages()
+        self._peindre_graphique()
+
+    def _sauver_reglages(self):
+        """Les reglages dans config.json : vif les retrouve au
+        prochain demarrage, sans jamais toucher a ses cles eToro."""
+        from voline import configuration
+        configuration.enregistrer_valeurs(
+            {"indicateurs": self.reglages_indicateurs})
+
+    def _peindre_graphique(self):
+        """Repeint le graphique avec les indicateurs actifs calcules
+        maison. Une erreur de calcul n'efface jamais les bougies."""
+        if not self._bougies:
+            return
+        try:
+            calques = indicateurs.calques(self._bougies,
+                                          self.reglages_indicateurs)
+        except Exception:
+            calques = None
+        self.graphique.afficher(self._bougies, calques)
+
+    def nom_indicateur(self, nom: str) -> str:
+        """Le nom complet avec ses parametres, du style « RSI(21) »."""
+        reglage = self.reglages_indicateurs.get(nom) or {}
+        if nom == "mm":
+            return f"MM({reglage.get('periode', 20)})"
+        if nom == "bollinger":
+            return (f"Bollinger({reglage.get('periode', 20)}, "
+                    f"{reglage.get('ecarts', 2)} écarts)")
+        if nom == "rsi":
+            return f"RSI({reglage.get('periode', 14)})"
+        if nom == "macd":
+            return (f"MACD({reglage.get('rapide', 12)}, "
+                    f"{reglage.get('lente', 26)}, {reglage.get('signal', 9)})")
+        if nom == "stochastique":
+            return (f"Stochastique({reglage.get('periode', 14)}, "
+                    f"{reglage.get('lissage', 3)})")
+        return LIBELLES_INDICATEURS.get(nom, nom)
+
+    def regler_indicateur(self, texte: str):
+        """Un ordre de reglage en francais (« mets le rsi a 21 »,
+        « active le macd », « desactive les bandes de bollinger »),
+        vient-il de vif OU de VOLINE elle-meme. Rend une confirmation
+        si l'ordre a ete execute, None si la phrase n'en etait pas une."""
+        ordre = indicateurs.traduire_ordre_indicateur(texte)
+        if ordre is None:
+            return None
+        nom = ordre["nom"]
+        reglage = self.reglages_indicateurs.get(nom)
+        if reglage is None:
+            return None
+        activer = ordre.get("activer")
+        parametre = ordre["parametre"]
+        valeur = ordre["valeur"]
+        if valeur is not None and valeur <= 0 and parametre != "actif":
+            return (f"Un {parametre} de {valeur:g} ne veut rien dire : "
+                    "donne-moi un nombre positif.")
+        if activer is not None:
+            reglage["actif"] = activer
+        if parametre != "actif":
+            reglage[parametre] = int(valeur) if float(valeur).is_integer() \
+                else valeur
+        self._marquer_indicateurs()
+        self._sauver_reglages()
+        self._peindre_graphique()
+        nom_complet = self.nom_indicateur(nom)
+        if not reglage.get("actif"):
+            return (f"C'est fait : {nom_complet} est regle, mais pas "
+                    "affiche (clique sur le volet, ou dis « active "
+                    f"{LIBELLES_INDICATEURS.get(nom, nom)} »).")
+        return f"C'est fait : {nom_complet} est maintenant sur le graphique."
 
     def charger_graphique(self):
         """Demande les bougies a eToro, dans un fil a part pour ne pas
@@ -256,7 +376,7 @@ class Stella:
                 "Le graphique ressayera tout seul dans 30 secondes.")
         else:
             self._bougies = list(bougies)
-            self.graphique.afficher(self._bougies)
+            self._peindre_graphique()
             self._etat_graphique()
             # La bougie vit maintenant en direct : on ouvre le flux.
             self._demarrer_flux(symbole, intervalle, identifiant)
@@ -321,7 +441,7 @@ class Stella:
         if maintenant - self._derniere_peinture < 0.3:
             return
         self._derniere_peinture = maintenant
-        self.graphique.afficher(self._bougies)
+        self._peindre_graphique()
         valeur = prix["dernier"]
         self._etat_graphique(
             f" \u00b7 {valeur:.2f} \u00b7 en direct")
@@ -469,19 +589,24 @@ class Stella:
         # VOLINE obtient le libre acces a ce que montre le graphique :
         # a chaque question, elle lira l'etat du marche en direct.
         self.discussion.vue_marche = self._vue_marche
+        # Et elle peut regler les indicateurs elle-meme, comme vif :
+        # « mets le rsi a 21 » venant d'elle ou de lui, c'est pareil.
+        self.discussion.action_indicateurs = self.regler_indicateur
         self.saluer()
         self.charger_graphique()
         self.racine.mainloop()
 
     def _vue_marche(self) -> str:
         """Ce que VOLINE "voit" : la description du graphique en
-        cours, dernier prix vivant inclus (appele par le cerveau)."""
+        cours, dernier prix vivant et indicateurs actifs inclus
+        (appele par le cerveau)."""
         if not self._bougies:
             return ""
         from voline.bourse import vue
         symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
         return vue.decrire(symbole, self.intervalle, self._bougies,
-                           self._dernier_prix_vivant)
+                           self._dernier_prix_vivant,
+                           reglages=self.reglages_indicateurs)
 
     def quitter(self):
         self._arreter_flux()

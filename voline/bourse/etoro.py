@@ -132,7 +132,8 @@ def _identifiant_dans(texte_json: str, nom: str):
 
 def lire_bougies(texte_json: str) -> list:
     """Lit la reponse de chandeliers d'eToro et rend les bougies de
-    VOLINE (meme forme que celles de Yahoo et cTrader)."""
+    VOLINE. Le volume est garde quand eToro en donne un (souvent 0
+    pour les indices : indicateurs.volumes_actifs le detectera)."""
     try:
         donnees = json.loads(texte_json)
     except ValueError:
@@ -151,6 +152,7 @@ def lire_bougies(texte_json: str) -> list:
             "haut": float(barre["high"]),
             "bas": float(barre["low"]),
             "fermeture": float(barre["close"]),
+            "volume": float(barre.get("volume") or 0.0),
         })
     return bougies
 
