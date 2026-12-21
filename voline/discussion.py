@@ -177,6 +177,32 @@ class Discussion:
             print(f"[Trade papier rate] {erreur}", file=sys.stderr)
             return None
 
+    def consulter_gestion(self, briefing: str) -> str:
+        """Le moment de gestion : a intervalles reguliers, Stella lit
+        a VOLINE l'etat du marche (tous les indicateurs) et son argent,
+        et c'est ELLE qui decide — on ne lui donne pas de regles, elle
+        les cherche (decide par vif). Rend sa phrase, vide si le
+        cerveau dort. Ne passe JAMAIS dans la memoire de la
+        conversation : c'est son bureau, pas un echange avec vif."""
+        if self.cerveau is None or not briefing:
+            return ""
+        message = (
+            "[Moment de gestion de TON portefeuille a toi]\n"
+            f"{briefing}\n"
+            "[Decide toute seule a partir de ces chiffres, comme une "
+            "gerante qui apprend. Reponds en UNE phrase : pour investir, "
+            "dis exactement « j'achete X euros » (choisis X toi-meme, "
+            "moins de la moitie de ta fortune) ; pour sortir, dis "
+            "exactement « je ferme ma position » ; sinon, dis « j'attends » "
+            "et explique pourquoi en une phrase. Pas de titres, pas de "
+            "listes, pas de gras.]")
+        try:
+            return (self.cerveau.generer(message, historique=[], contexte="")
+                    or "").strip()
+        except Exception as erreur:
+            print(f"[Gestion muette] {erreur}", file=sys.stderr)
+            return ""
+
     def _lire_vue_marche(self) -> str:
         """Ce que Stella voit en ce moment (dernier prix, tendance...).
         Jamais une erreur de la vue ne doit tuer la conversation."""

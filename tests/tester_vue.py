@@ -215,5 +215,35 @@ BOUGIES_LONGUES = [
 ]
 
 
+class TesterLecturesIndicateurs(unittest.TestCase):
+    """Les yeux de VOLINE pour gerer toute seule : les lectures brutes
+    des indicateurs principaux, actifs ou pas sur le graphique."""
+
+    def test_elle_lit_les_indicateurs_principaux(self):
+        from voline.bourse import vue as module_vue
+        import math
+        bougies = []
+        prix = 100.0
+        for i in range(60):
+            ouverture = prix
+            prix = prix + (1.5 if i % 3 else -1.0)
+            bougies.append({"ouverture": ouverture, "haut": prix + 0.5,
+                            "bas": ouverture - 0.5, "fermeture": prix})
+        lignes = module_vue.lectures_indicateurs(bougies)
+        texte = "\n".join(lignes)
+        self.assertIn("RSI(14)", texte)
+        self.assertIn("MM(20)", texte)
+        self.assertIn("MACD(12,26,9)", texte)
+        self.assertIn("Stochastique(14,3,3)", texte)
+        self.assertIn("Bollinger(20,2)", texte)
+
+    def test_pas_assez_d_historique_pas_de_lectures(self):
+        from voline.bourse import vue as module_vue
+        self.assertEqual(module_vue.lectures_indicateurs([]), [])
+        bougie = {"ouverture": 1.0, "haut": 1.0, "bas": 1.0,
+                  "fermeture": 1.0}
+        self.assertEqual(module_vue.lectures_indicateurs([bougie] * 5), [])
+
+
 if __name__ == "__main__":
     unittest.main()

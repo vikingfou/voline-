@@ -1,4 +1,8 @@
-"""Tests du stratege de VOLINE : comment elle decide toute seule."""
+"""Tests du stratege de VOLINE : le filet de securite de son argent.
+
+Elle decide toute seule avec son cerveau (on ne lui donne pas de
+regles, decide par vif) — ce module ne teste que le filet d'urgence.
+"""
 
 import os
 import sys
@@ -12,9 +16,7 @@ from voline.bourse.portefeuille import Portefeuille
 
 
 def bougies_de_closes(closes: list) -> list:
-    """Des bougies simples a partir d'une suite de fermetures (chaque
-    bougie ouvre a la fermeture precedente : les variations sont
-    claires pour le RSI)."""
+    """Des bougies simples a partir d'une suite de fermetures."""
     bougies = []
     ouverture = closes[0]
     for fermeture in closes:
@@ -25,69 +27,40 @@ def bougies_de_closes(closes: list) -> list:
     return bougies
 
 
-def bougies_survente_avec_rebond() -> list:
-    """Une vraie survente qui rebondit : une chute franche, puis une
-    derniere bougie qui remonte (la confirmation qu'elle attend)."""
-    closes = [100.0] * 6
-    for i in range(10):          # la chute : 100 -> 82
-        closes.append(100.0 - 2.0 * (i + 1))
-    closes.append(85.0)          # le rebond amorce
-    return bougies_de_closes(closes)
-
-
-class TesterStratege(unittest.TestCase):
+class TesterFiletSecurite(unittest.TestCase):
     def setUp(self):
         self.dossier = tempfile.TemporaryDirectory()
         self.addCleanup(self.dossier.cleanup)
         self.p = Portefeuille(os.path.join(self.dossier.name, "pf.json"))
 
-    def test_en_survente_avec_rebond_elle_ouvre(self):
-        action = stratege.decider(bougies_survente_avec_rebond(), self.p,
-                                  85.0, "NSDQ100")
+    def test_le_stop_d_urgence_coupe_la_perte(self):
+        self.p.ouvrir("NSDQ100", 200.0, 100.0)
+        closes = [100.0] * 30 + [94.0]   # -6 % : sous le filet (-5 %)
+        action = stratege.decider(bougies_de_closes(closes), self.p,
+                                  94.0, "NSDQ100")
         self.assertIsNotNone(action)
-        self.assertEqual(action["action"], "ouvrir")
-        # elle reste prudente : jamais plus de la moitie de sa fortune
-        self.assertLessEqual(action["montant"], 500.0)
-        self.assertIn("RSI", action["raison"])
+        self.assertEqual(action["action"], "fermer")
+        self.assertIn("urgence", action["raison"])
 
-    def test_un_couteau_qui_tombe_ne_l_attire_pas(self):
-        # la meme chute, SANS la bougie de rebond
-        closes = [100.0] * 6
-        for i in range(10):
-            closes.append(100.0 - 2.0 * (i + 1))
-        action = stratege.decider(bougies_de_closes(closes), self.p,
-                                  80.0, "NSDQ100")
-        self.assertIsNone(action)
-
-    def test_marche_neutre_elle_ne_fait_rien(self):
-        closes = [100.0 + (0.1 if i % 2 else -0.1) for i in range(40)]
+    def test_une_perte_normale_ne_bouge_pas(self):
+        # -2 % : elle peut y croire, c'est elle qui decide
+        self.p.ouvrir("NSDQ100", 200.0, 100.0)
+        closes = [100.0] * 30 + [98.0]
         self.assertIsNone(stratege.decider(bougies_de_closes(closes),
-                                           self.p, 100.0, "NSDQ100"))
+                                           self.p, 98.0, "NSDQ100"))
 
-    def test_objectif_de_profit_ferme(self):
+    def test_un_profit_ne_bouge_pas_non_plus(self):
+        # +3 % : c'est ELLE qui choisit de prendre son gain ou pas
         self.p.ouvrir("NSDQ100", 200.0, 100.0)
-        closes = [100.0] * 30 + [104.0]
-        action = stratege.decider(bougies_de_closes(closes), self.p,
-                                  104.0, "NSDQ100")
-        self.assertEqual(action["action"], "fermer")
-        self.assertIn("objectif", action["raison"])
+        closes = [100.0] * 30 + [103.0]
+        self.assertIsNone(stratege.decider(bougies_de_closes(closes),
+                                           self.p, 103.0, "NSDQ100"))
 
-    def test_stop_de_perte_ferme(self):
+    def test_pas_de_filet_sur_un_autre_symbole(self):
         self.p.ouvrir("NSDQ100", 200.0, 100.0)
-        closes = [100.0] * 30 + [95.0]
-        action = stratege.decider(bougies_de_closes(closes), self.p,
-                                  95.0, "NSDQ100")
-        self.assertEqual(action["action"], "fermer")
-        self.assertIn("stop", action["raison"])
-
-    def test_pas_de_position_sur_un_autre_symbole(self):
-        # sa position est sur le NSDQ100, le graphique montre autre chose
-        self.p.ouvrir("NSDQ100", 200.0, 100.0)
-        closes = [100.0] * 30 + [104.0]
-        action = stratege.decider(bougies_de_closes(closes), self.p,
-                                  104.0, "SPX500")
-        self.assertNotEqual(action and action.get("action"),
-                            "fermer")
+        closes = [100.0] * 30 + [94.0]
+        self.assertIsNone(stratege.decider(bougies_de_closes(closes),
+                                           self.p, 94.0, "SPX500"))
 
     def test_une_erreur_de_calcul_ne_la_fait_pas_trader(self):
         self.assertIsNone(stratege.decider([], self.p, 100.0, "NSDQ100"))

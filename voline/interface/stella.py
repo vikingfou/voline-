@@ -222,6 +222,7 @@ class Stella:
                          "portefeuille.json"))
         self._derniere_decision = 0.0
         self._cooldown_trade = 0.0   # pas deux trades a la seconde
+        self._gestion_en_cours = False   # son cerveau deliberait-il ?
 
     def _marquer_intervalle(self):
         """Le timeframe choisi en violet, les autres discrets."""
@@ -536,6 +537,7 @@ class Stella:
             self._bougies = list(bougies)
             self._peindre_graphique()
             self._rafraichir_capital()
+            self._proteger_positions()
             self._essayer_decision()
             self._etat_graphique()
             # La bougie vit maintenant en direct : on ouvre le flux.
@@ -608,8 +610,10 @@ class Stella:
         self._derniere_peinture = maintenant
         self._peindre_graphique()
         self._rafraichir_capital()
-        # Elle surveille son marche en continu : chaque prix vivant est
-        # une occasion de decider (moderee a l'interieur).
+        # Le filet de securite, a chaque prix. La vraie decision, elle,
+        # vient de son cerveau a intervalles reguliers (voir
+        # _essayer_decision).
+        self._proteger_positions()
         self._essayer_decision()
         valeur = prix["dernier"]
         self._etat_graphique(
@@ -640,7 +644,14 @@ class Stella:
                                        fg=COULEURS["sombre"],
                                        bg=COULEURS["panneau"],
                                        justify="left", anchor="w")
-        self.etat_positions.pack(fill="x", padx=10, pady=(0, 10))
+        self.etat_positions.pack(fill="x", padx=10, pady=(0, 4))
+        # L'historique de ses trades, juste a cote de son argent :
+        # les positions ouvertes au-dessus, les trades fermes dessous.
+        self.liste_trades = tk.Listbox(
+            cadre, height=6, font=POLICE_PETITE, borderwidth=0,
+            highlightthickness=0, activestyle="none",
+            bg=COULEURS["panneau"], fg=COULEURS["sombre"])
+        self.liste_trades.pack(fill="x", padx=10, pady=(0, 10))
         self._rafraichir_capital()
 
     def _rafraichir_capital(self):
@@ -666,18 +677,43 @@ class Stella:
         texte += (f"  \u00b7  trades fermes : {gagnes_fermes:+,.2f} \u20ac"
                   .replace(",", " ").replace(".", ","))
         self.etat_positions.configure(text=texte)
+        self._rafraichir_liste_trades()
+
+    def _rafraichir_liste_trades(self):
+        """Ses trades en direct : les positions ouvertes au-dessus,
+        l'historique des trades fermes en dessous."""
+        liste = self.liste_trades
+        liste.delete(0, "end")
+        prix = self._dernier_prix_vivant
+        if prix is None and self._bougies:
+            prix = self._bougies[-1].get("fermeture")
+        for position in self.portefeuille.positions:
+            variation = (prix - position["prix_entree"]) \
+                / position["prix_entree"] * 100.0 if prix else 0.0
+            couleur = COULEURS["vert"] if variation >= 0 else COULEURS["rouge"]
+            liste.insert("end", f"\u25cf {position['symbole']}  "
+                                f"{position['montant']:,.2f} \u20ac ".replace(",", " ")
+                                .replace(".", ",")
+                                + f"({variation:+.1f} %)")
+            liste.itemconfig("end", fg=couleur)
+        for trade in reversed(self.portefeuille.historique[-20:]):
+            profit = trade["profit"]
+            couleur = COULEURS["vert"] if profit >= 0 else COULEURS["rouge"]
+            signe = "\u2713" if profit >= 0 else "\u2717"
+            liste.insert("end", f"{signe} {trade['symbole']}  "
+                                f"{profit:+,.2f} \u20ac".replace(",", " ")
+                                .replace(".", ","))
+            liste.itemconfig("end", fg=couleur)
+        if not liste.size():
+            liste.insert("end", "(pas encore de trade)")
 
     # ---- sa vie de gerante (trades papier autonomes) --------------------------
 
-    def _essayer_decision(self, force: bool = False):
-        """Elle regarde le marche et decide toute seule (au plus une
-        fois par minute, et jamais deux trades rapproches)."""
-        maintenant = time.monotonic()
-        if not force and maintenant - self._derniere_decision < 60.0:
+    def _proteger_positions(self):
+        """Le filet de securite, a chaque prix : une position qui perd
+        trop est coupee, meme si elle y croit encore."""
+        if not self._bougies or not self.portefeuille.positions:
             return
-        if maintenant < self._cooldown_trade or not self._bougies:
-            return
-        self._derniere_decision = maintenant
         from voline.bourse import stratege
         symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
         prix = self._dernier_prix_vivant \
@@ -686,6 +722,61 @@ class Stella:
                                   prix, symbole)
         if action:
             self.executer_trade(action, symbole)
+
+    def _essayer_decision(self, force: bool = False):
+        """Elle gere toute seule : au plus une consultation de son
+        cerveau toutes les deux minutes (on ne lui donne pas de
+        regles, elle lit les indicateurs et elle pense). Tourne dans
+        un fil : le cerveau met des secondes a repondre."""
+        maintenant = time.monotonic()
+        if not force and maintenant - self._derniere_decision < 120.0:
+            return
+        if maintenant < self._cooldown_trade or not self._bougies:
+            return
+        if self._gestion_en_cours or self.discussion.cerveau is None:
+            return
+        self._derniere_decision = maintenant
+        self._gestion_en_cours = True
+        threading.Thread(target=self._decider_en_fond,
+                         daemon=True).start()
+
+    def _decider_en_fond(self):
+        from voline.bourse import vue
+        try:
+            briefing = (self._vue_marche() + "\n"
+                        + "\n".join(vue.lectures_indicateurs(self._bougies)))
+            phrase = self.discussion.consulter_gestion(briefing)
+        except Exception:
+            phrase = ""
+        self.racine.after(0, self._appliquer_decision, phrase)
+
+    def _appliquer_decision(self, phrase: str):
+        """Sa phrase de gestion arrive du cerveau : si elle contient
+        un ordre (« j'achete 300 euros », « je ferme ma position »),
+        la main l'execute et l'annonce. Sinon elle attendait : rien."""
+        self._gestion_en_cours = False
+        if not phrase:
+            return
+        from voline.bourse import portefeuille
+        ordre = portefeuille.traduire_ordre_trade(phrase)
+        if ordre is None:
+            return
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        prix = self._dernier_prix_vivant \
+            or (self._bougies[-1].get("fermeture") if self._bougies else None)
+        heure = self._bougies[-1].get("heure", "") if self._bougies else ""
+        if ordre["action"] == "ouvrir":
+            confirmation, _ = self.portefeuille.ouvrir(
+                symbole, float(ordre.get("montant") or 0.0), prix, heure)
+        else:
+            if not self.portefeuille.positions:
+                return
+            confirmation, _ = self.portefeuille.fermer_tout(prix, heure)
+        if confirmation is None:
+            return
+        self._cooldown_trade = time.monotonic() + 300.0
+        self._rafraichir_capital()
+        self.afficher(f"{phrase}\n({confirmation})", "voline")
 
     def executer_trade(self, action: dict, symbole: str):
         """Elle agit sur son argent : ouverture ou fermeture papier,

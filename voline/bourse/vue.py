@@ -56,6 +56,60 @@ def variation_texte(bougies: list) -> str:
     return f"{pourcent:+.2f}".replace(".", ",") + " %"
 
 
+def _dernier(serie: list):
+    """Le dernier point d'une serie d'indicateur (None dans les
+    trous) : None si la serie n'a rien a dire."""
+    for valeur in reversed(serie or []):
+        if valeur is not None:
+            return valeur
+    return None
+
+
+def lectures_indicateurs(bougies: list) -> list:
+    """Les lectures brutes des indicateurs principaux, actifs ou PAS
+    sur le graphique : c'est le briefing qu'on donne a VOLINE pour
+    qu'elle decide toute seule (on ne lui donne pas de regles, juste
+    les yeux — decide par vif)."""
+    if len(bougies) < 15:
+        return []
+    prix = bougies[-1].get("fermeture")
+    lignes = []
+    rsi = indicateurs.rsi(bougies, 14)
+    if rsi is not None:
+        lignes.append(f"- RSI(14) : {rsi:.1f} ({indicateurs.zone_rsi(rsi)})")
+    # moyenne_mobile rend directement la valeur des 20 dernieres
+    # bougies (None s'il n'y en a pas assez) : pas une serie.
+    mm = indicateurs.moyenne_mobile(bougies, 20)
+    if mm is not None and prix:
+        ecart = (prix - mm) / mm * 100.0
+        lignes.append(f"- MM(20) : {mm:.2f}, le prix est "
+                      f"{ecart:+.1f} % par rapport a elle")
+    macd = indicateurs.macd(bougies, 12, 26, 9)
+    ligne = _dernier(macd["ligne"])
+    signal = _dernier(macd["signal"])
+    if ligne is not None and signal is not None:
+        sens = "au-dessus" if ligne > signal else "en-dessous"
+        lignes.append(f"- MACD(12,26,9) : {ligne:.2f}, {sens} de sa "
+                      f"signal ({signal:.2f})")
+    stoch = indicateurs.stochastique(bougies, 14, 3, 3)
+    k = _dernier(stoch["k"])
+    d = _dernier(stoch["d"])
+    if k is not None and d is not None:
+        lignes.append(f"- Stochastique(14,3,3) : %K {k:.1f}, %D {d:.1f}")
+    bandes = indicateurs.bollinger(bougies, 20, 2)
+    haute = _dernier(bandes["superieure"])
+    basse = _dernier(bandes["inferieure"])
+    if haute is not None and basse is not None and prix:
+        if prix >= haute:
+            position = "au-dessus de la bande haute"
+        elif prix <= basse:
+            position = "en-dessous de la bande basse"
+        else:
+            position = "entre les bandes"
+        lignes.append(f"- Bollinger(20,2) : le prix est {position}")
+    return lignes
+
+
 def lignes_indicateurs(bougies: list, reglages: dict,
                        prix=None) -> list:
     """Une ligne par indicateur ACTIF sur le graphique, avec ses
