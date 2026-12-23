@@ -184,15 +184,17 @@ class Discussion:
 
     def _executer_action_protections(self, texte: str):
         """Passe la phrase a la main des protections (SL/TP du compte
-        DEMO eToro). Jamais fatale : si la main dort ou bute, la
-        conversation continue."""
+        DEMO eToro). Ici on ne se tait PAS : si la main bute (cles
+        sans permission, eToro down...), on le DIT a vif — un echec
+        silencieux passerait pour de l'indifference."""
         if self.action_protections is None:
             return None
         try:
             return self.action_protections(texte)
         except Exception as erreur:
             print(f"[Reglage de protection rate] {erreur}", file=sys.stderr)
-            return None
+            return ("Je n'ai pas reussi a toucher a ton compte DEMO "
+                    f"eToro : {erreur}")
 
     def consulter_gestion(self, briefing: str) -> str:
         """Le moment de gestion : a intervalles reguliers, Stella lit

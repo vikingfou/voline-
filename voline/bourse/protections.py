@@ -121,8 +121,14 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
                 from erreur
         if erreur.code == 401:
             raise RuntimeError(
-                "eToro refuse tes cles pour le trading (il faut une "
-                "cle avec la permission demo).") from erreur
+                "eToro refuse tes cles pour le trading (401) : il "
+                "faut une cle avec la permission demo, a cocher dans "
+                "Settings > Trading > API Key Management.") from erreur
+        if erreur.code == 403:
+            raise RuntimeError(
+                "eToro interdit ce reglement a ta cle (403) : elle "
+                "n'a pas la permission demo d'ecriture — a cocher dans "
+                "API Key Management.") from erreur
         if erreur.code == 404:
             raise RuntimeError(
                 "eToro ne connait pas cette position (deja fermee ?).") \

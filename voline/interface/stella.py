@@ -491,6 +491,26 @@ class Stella:
         phrase n'en etait pas une. DEMO uniquement : le compte reel de
         vif reste hors de portee, decide avec lui."""
         from voline.bourse import protections
+        # Le diagnostic : « montre mes positions demo » — elle lit le
+        # compte DEMO et raconte ce qu'elle voit, ou POURQUOI elle ne
+        # peut pas (cles sans permission, eToro down...).
+        import re as _re2
+        if (_re2.search(r"montre|liste|affiche|voir|quelles?", texte or "",
+                        _re2.IGNORECASE)
+                and _re2.search(r"positions?|portefeuille|trades?",
+                                texte, _re2.IGNORECASE)):
+            config = self._config_graphique()
+            if not etoro.est_configure(config):
+                return ("Je ne peux pas lire ton compte DEMO : il me "
+                        "faut tes cles eToro dans config.json.")
+            try:
+                positions = protections.positions_ouvertes(
+                    etoro.cles(config))
+            except Exception as erreur:
+                return (f"Je n'arrive pas a lire ton compte DEMO eToro "
+                        f": {erreur}")
+            return ("Voici ce que je vois sur ton compte DEMO :\n"
+                    + protections.decrire_positions(positions))
         ordre = protections.traduire_ordre_protection(texte)
         if ordre is None:
             return None
@@ -521,10 +541,14 @@ class Stella:
         profit = valeur if cible in ("profit", "les deux") else None
         suiveur = (ordre["suiveur"] if cible in ("stop", "les deux")
                    else None)
-        protections.modifier_protections(
-            k, position["id"], stop=stop, profit=profit, suiveur=suiveur,
-            clear_stop=supprimer and cible != "profit",
-            clear_profit=supprimer and cible != "stop")
+        try:
+            protections.modifier_protections(
+                k, position["id"], stop=stop, profit=profit,
+                suiveur=suiveur,
+                clear_stop=supprimer and cible != "profit",
+                clear_profit=supprimer and cible != "stop")
+        except Exception as erreur:
+            return f"Je n'ai pas reussi a regler ta protection : {erreur}"
         entree = f"{position['entree']:g}"
         if supprimer:
             quoi = "le stop" if cible == "stop" else (

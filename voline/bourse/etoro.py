@@ -91,7 +91,15 @@ def _demander(chemin: str, k: dict, params: dict = None) -> str:
         if erreur.code == 401:
             raise RuntimeError(
                 "eToro refuse les cles de config.json (verifie "
-                "etoro_api_key et etoro_user_key).") from erreur
+                "etoro_api_key et etoro_user_key ; pour le trading, "
+                "la cle doit aussi avoir la permission demo, a cocher "
+                "dans API Key Management).") from erreur
+        if erreur.code == 403:
+            raise RuntimeError(
+                "eToro interdit cette demande a ta cle (403) : elle "
+                "n'a probablement pas la permission qu'il faut — a "
+                "cocher dans Settings > Trading > API Key Management.") \
+                from erreur
         if erreur.code == 429:
             raise RuntimeError(
                 "eToro demande de ralentir (trop de demandes d'un "
