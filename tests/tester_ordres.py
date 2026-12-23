@@ -63,7 +63,7 @@ class TesterEnvoiOrdre(unittest.TestCase):
         self.assertIn("x-user-key", entetes)
         self.assertEqual(reponse["orderId"], "1234567")
 
-    def test_le_levier_choisi_part_dans_le_corps(self):
+    def test_le_levier_choisi_part_dans_le_corps_avec_son_stop(self):
         capture = {}
 
         def fausse_urlopen(demande, timeout=20):
@@ -72,8 +72,34 @@ class TesterEnvoiOrdre(unittest.TestCase):
 
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
-            ordres.ouvrir_ordre(K, 28, 50.0, achat=True, levier=20)
+            ordres.ouvrir_ordre(K, 28, 50.0, achat=True, levier=20,
+                                prix=25000.0)
         self.assertEqual(capture["corps"]["leverage"], 20)
+        # eToro refuse tout levier > 1 sans StopLossRate (erreur 400
+        # mot pour mot) : le stop de securite part AVEC l'ordre.
+        self.assertEqual(capture["corps"]["stopLossRate"], 20000.0)
+
+    def test_levier_sans_prix_est_refuse_avant_denvoyer(self):
+        with mock.patch.object(ordres, "_envoyer") as envoyer:
+            with self.assertRaises(ValueError):
+                ordres.ouvrir_ordre(K, 28, 50.0, levier=20)
+        envoyer.assert_not_called()
+
+    def test_une_vente_emporte_son_stop_au_dessus(self):
+        capture = {}
+
+        def fausse_urlopen(demande, timeout=20):
+            capture["corps"] = json.loads(demande.data.decode("utf-8"))
+            return _reponse_fausse(REPONSE_ORDRE.encode("utf-8"))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            ordres.ouvrir_ordre(K, 28, 50.0, achat=False, prix=25000.0)
+        self.assertEqual(capture["corps"]["stopLossRate"], 30000.0)
+
+    def test_prix_stop_auto_dans_le_bon_sens(self):
+        self.assertEqual(ordres.prix_stop_auto(25000.0, True), 20000.0)
+        self.assertEqual(ordres.prix_stop_auto(25000.0, False), 30000.0)
 
     def test_par_defaut_pas_de_levier(self):
         capture = {}

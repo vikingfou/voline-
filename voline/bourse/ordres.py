@@ -36,6 +36,22 @@ MONTANT_MINIMUM = 10.0
 # dehors de cette liste ne part vers eToro.
 LEVIERS = (1, 2, 5, 10, 20)
 
+# eToro REFUSE (400, mot pour mot : "StopLossRate must be provided
+# when Leverage is greater than 1 or for SellShort transactions") tout
+# ordre avec levier > 1 ou toute vente a decouvert SANS Stop Loss.
+# Donc on en pose un automatiquement : STOP_AUTO_POURCENT de distance
+# sous l'achat (au-dessus de la vente), calcule sur le dernier prix du
+# graphique. C'est aussi la lecon de vif : un trade sans stop n'est
+# pas un trade.
+STOP_AUTO_POURCENT = 0.20
+
+
+def prix_stop_auto(prix: float, achat: bool) -> float:
+    """Le prix du stop de securite : 20 % sous l'entree pour un achat,
+    20 % au-dessus pour une vente (le risque est inverse)."""
+    return prix * (1 - STOP_AUTO_POURCENT) if achat \
+        else prix * (1 + STOP_AUTO_POURCENT)
+
 
 def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
     """Un appel POST a eToro (execution) ; leve une RuntimeError au
@@ -96,12 +112,16 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
 
 
 def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
-                 achat: bool = True, levier: int = 1) -> dict:
+                 achat: bool = True, levier: int = 1,
+                 prix: float = None) -> dict:
     """Un ordre au marche sur le compte REEL de vif : `montant` dollars
     (pas des unites) sur l'instrument, avec le `levier` choisi par vif
-    (1 = pas de levier, juste son argent). Achat = buy, Vente = sell.
-    Renvoie la reponse eToro (dict). Leve RuntimeError en francais si
-    eToro refuse, ValueError si la demande est bancale."""
+    (1 = pas de levier, juste son argent). `prix` = dernier prix du
+    graphique, requis pour poser le stop de securite des que le levier
+    depasse 1 ou qu'on vend a decouvert (eToro l'exige). Achat = buy,
+    Vente = sell. Renvoie la reponse eToro (dict). Leve RuntimeError
+    en francais si eToro refuse, ValueError si la demande est
+    bancale."""
     # vif tape en francais : « 50,5 » est un montant, pas une erreur.
     montant = float(str(montant).replace(",", ".").strip())
     if not instrument_id or int(instrument_id) <= 0:
@@ -123,6 +143,17 @@ def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
         "amount": montant,
         "leverage": levier,
     }
+    # Le stop de securite : eToro l'exige des que le levier depasse 1
+    # ou qu'on vend a decouvert — et vif l'a paye trop cher un jour
+    # pour trader sans.
+    if levier > 1 or not achat:
+        if not prix or float(prix) <= 0:
+            raise ValueError(
+                "Avec ce levier (ou en vente), eToro exige un stop : "
+                "ouvre d'abord le graphique du symbole, je place le "
+                "stop a partir de son dernier prix.")
+        corps["stopLossRate"] = round(
+            prix_stop_auto(float(prix), achat), 5)
     texte = _envoyer(CHEMIN_ORDRE, k, corps)
     try:
         return json.loads(texte)

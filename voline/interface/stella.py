@@ -1055,6 +1055,11 @@ class Stella:
         from voline.bourse import compte, etoro, ordres
         k = compte.cles_reel(config)
         identifiant = None
+        # Le dernier prix du graphique : il sert a placer le stop de
+        # securite quand eToro l'exige (levier > 1, vente).
+        prix = self._dernier_prix_vivant \
+            or (self._bougies[-1].get("fermeture") if self._bougies
+                else None)
         try:
             identifiant = self._identifiant_flux(symbole)
             if identifiant is None:
@@ -1062,16 +1067,16 @@ class Stella:
                     f"Je ne trouve pas le symbole {symbole} chez eToro : "
                     "verifie son orthographe (ex. NSDQ100, BTC, AAPL).")
             reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat,
-                                          levier)
+                                          levier, prix)
         except Exception as erreur:
             self.racine.after(0, self._apres_ordre, symbole, montant,
-                              achat, identifiant, None, str(erreur))
+                              achat, identifiant, None, str(erreur), prix)
             return
         self.racine.after(0, self._apres_ordre, symbole, montant,
-                          achat, identifiant, reponse, None)
+                          achat, identifiant, reponse, None, prix)
 
     def _apres_ordre(self, symbole, montant, achat, identifiant,
-                     reponse, erreur):
+                     reponse, erreur, prix=None):
         """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
         tchat (ordre parti, prix, erreur), jamais un silence."""
         import json
@@ -1112,6 +1117,13 @@ class Stella:
                  f"de {symbole}{qui} (ton clic, ta main).")
         if identifiant_ordre:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
+        # Le stop de securite pose automatiquement (levier > 1 ou
+        # vente) : on le dit, avec son prix, pour qu'il le voie.
+        from voline.bourse import ordres
+        if prix and (int(self.levier_choisi.get() or 1) > 1 or not achat):
+            coeur += (" Stop de securite pose a "
+                      f"{ordres.prix_stop_auto(float(prix), achat):,.2f}"
+                      .replace(",", " ").replace(".", ",") + ".")
         if statut:
             coeur += f" Statut eToro : {statut}."
         # La reponse brute (courte) se voit TOUJOURS : plus jamais un
