@@ -239,6 +239,32 @@ class Stella:
         tk.Label(barre, text="levier", font=POLICE_PETITE,
                  fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="right")
+        # Ses protections en POURCENTAGE, decide avec vif : « stop loss
+        # 5 %, take profit 2 % » — calculees en prix depuis le dernier
+        # cours du graphique, dans le bon sens selon achat ou vente.
+        config_un_clic = self._config_graphique()
+        self.champ_profit = tk.Entry(
+            barre, width=4, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+            font=POLICE_PETITE, insertbackground=COULEURS["texte"],
+            relief="flat", highlightthickness=1,
+            highlightbackground=COULEURS["bordure"], justify="right")
+        self.champ_profit.insert(0, str(
+            config_un_clic.get("profit_un_clic", 2)))
+        self.champ_profit.pack(side="right", padx=(6, 2))
+        tk.Label(barre, text="profit %", font=POLICE_PETITE,
+                 fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="right")
+        self.champ_stop = tk.Entry(
+            barre, width=4, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+            font=POLICE_PETITE, insertbackground=COULEURS["texte"],
+            relief="flat", highlightthickness=1,
+            highlightbackground=COULEURS["bordure"], justify="right")
+        self.champ_stop.insert(0, str(
+            config_un_clic.get("stop_un_clic", 5)))
+        self.champ_stop.pack(side="right", padx=(6, 2))
+        tk.Label(barre, text="stop %", font=POLICE_PETITE,
+                 fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="right")
 
         # Le canevas peint par notre peintre fait main. Il se navigue
         # a la molette (zoom) et au clic-glisser (defilement), comme
@@ -1028,10 +1054,31 @@ class Stella:
             self._ordre_en_cours = False
             self.afficher(f"\u274c Le bouton a bute : {erreur}", "systeme")
 
+    def _pourcent_du_champ(self, champ):
+        """Un pourcentage tape par vif ("5" ou "5,5", vide = aucun)
+        en fraction (5 -> 0.05), ou None avec un message visible."""
+        brut = champ.get().strip().replace(",", ".")
+        if not brut:
+            return None
+        try:
+            part = float(brut)
+        except ValueError:
+            self.etat_graphique.configure(text="pourcent invalide")
+            return "invalide"   # distinct de None (= pas de protection)
+        if part <= 0:
+            return None   # vide de sens : pas de protection a ce niveau
+        return part / 100.0
+
     def _lancer_ordre(self, achat: bool):
         from voline.bourse import compte, ordres
         montant = self._montant_un_clic()
         if montant is None:
+            return
+        taux_stop = self._pourcent_du_champ(self.champ_stop)
+        if taux_stop == "invalide":
+            return
+        taux_profit = self._pourcent_du_champ(self.champ_profit)
+        if taux_profit == "invalide":
             return
         config = self._config_graphique()
         if not compte.est_configure(config):
@@ -1043,20 +1090,28 @@ class Stella:
         symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
         self._ordre_en_cours = True
         sens = "ACHAT" if achat else "VENTE"
+        protections = ""
+        if taux_stop is not None:
+            protections += f" stop {taux_stop * 100:g} %"
+        if taux_profit is not None:
+            protections += f" objectif {taux_profit * 100:g} %"
         self.etat_graphique.configure(
-            text=f"ordre {sens} {montant:g} $ (x{self.levier_choisi.get()}) "
-                 "en cours...")
+            text=f"ordre {sens} {montant:g} $ (x{self.levier_choisi.get()})"
+                 f"{protections} en cours...")
         threading.Thread(target=self._envoyer_ordre,
                          args=(config, symbole, montant, achat,
-                               self.levier_choisi.get()),
+                               self.levier_choisi.get(),
+                               taux_stop, taux_profit),
                          daemon=True).start()
 
-    def _envoyer_ordre(self, config, symbole, montant, achat, levier):
+    def _envoyer_ordre(self, config, symbole, montant, achat, levier,
+                       taux_stop, taux_profit):
         from voline.bourse import compte, etoro, ordres
         k = compte.cles_reel(config)
         identifiant = None
-        # Le dernier prix du graphique : il sert a placer le stop de
-        # securite quand eToro l'exige (levier > 1, vente).
+        # Le dernier prix du graphique : il sert a placer les
+        # protections en prix (stop/objectif, ou le stop de securite
+        # quand eToro l'exige : levier > 1, vente).
         prix = self._dernier_prix_vivant \
             or (self._bougies[-1].get("fermeture") if self._bougies
                 else None)
@@ -1067,18 +1122,23 @@ class Stella:
                     f"Je ne trouve pas le symbole {symbole} chez eToro : "
                     "verifie son orthographe (ex. NSDQ100, BTC, AAPL).")
             reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat,
-                                          levier, prix)
+                                          levier, prix,
+                                          taux_stop, taux_profit)
         except Exception as erreur:
             self.racine.after(0, self._apres_ordre, symbole, montant,
-                              achat, identifiant, None, str(erreur), prix)
+                              achat, identifiant, None, str(erreur), prix,
+                              taux_stop, taux_profit)
             return
         self.racine.after(0, self._apres_ordre, symbole, montant,
-                          achat, identifiant, reponse, None, prix)
+                          achat, identifiant, reponse, None, prix,
+                          taux_stop, taux_profit)
 
     def _apres_ordre(self, symbole, montant, achat, identifiant,
-                     reponse, erreur, prix=None):
+                     reponse, erreur, prix=None, taux_stop=None,
+                     taux_profit=None):
         """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
-        tchat (ordre parti, prix, erreur), jamais un silence."""
+        tchat (ordre parti, prix, erreurs ET protections), jamais un
+        silence."""
         import json
         self._ordre_en_cours = False
         sens = "Achat" if achat else "Vente"
@@ -1088,12 +1148,15 @@ class Stella:
             self.afficher(f"\u274c {sens} non passe{qui} : {erreur}",
                           "systeme")
             return
-        # Le montant et le levier sont retenus d'une session a l'autre
-        # (son habitude a lui).
+        # Ses habitudes sont retenues d'une session a l'autre.
         from voline import configuration
-        configuration.enregistrer_valeurs({
-            "montant_un_clic": montant,
-            "levier_un_clic": int(self.levier_choisi.get() or 1)})
+        habitudes = {"montant_un_clic": montant,
+                     "levier_un_clic": int(self.levier_choisi.get() or 1)}
+        if taux_stop is not None:
+            habitudes["stop_un_clic"] = round(taux_stop * 100, 2)
+        if taux_profit is not None:
+            habitudes["profit_un_clic"] = round(taux_profit * 100, 2)
+        configuration.enregistrer_valeurs(habitudes)
         self.etat_graphique.configure(
             text=f"{sens} {montant:g} $ envoy\u00e9")
         identifiant_ordre = ""
@@ -1117,13 +1180,28 @@ class Stella:
                  f"de {symbole}{qui} (ton clic, ta main).")
         if identifiant_ordre:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
-        # Le stop de securite pose automatiquement (levier > 1 ou
-        # vente) : on le dit, avec son prix, pour qu'il le voie.
+        # Les protections, dites avec leurs PRIX calcules : le stop de
+        # vif s'il a rempli le champ, sinon le stop de securite des
+        # que eToro l'exige (levier > 1 ou vente).
         from voline.bourse import ordres
-        if prix and (int(self.levier_choisi.get() or 1) > 1 or not achat):
-            coeur += (" Stop de securite pose a "
-                      f"{ordres.prix_stop_auto(float(prix), achat):,.2f}"
-                      .replace(",", " ").replace(".", ",") + ".")
+        if prix and (taux_stop is not None or taux_profit is not None
+                     or int(self.levier_choisi.get() or 1) > 1
+                     or not achat):
+            part = taux_stop if taux_stop is not None \
+                else ordres.STOP_AUTO_POURCENT
+            prix_stop = float(prix) * (1 - part) if achat \
+                else float(prix) * (1 + part)
+            coeur += (f" Stop a {prix_stop:,.2f}"
+                      .replace(",", " ").replace(".", ",")
+                      + (f" ({part * 100:g} %)" if taux_stop is not None
+                         else " (securite)"))
+            if taux_profit is not None:
+                prix_profit = float(prix) * (1 + taux_profit) if achat \
+                    else float(prix) * (1 - taux_profit)
+                coeur += (f" · objectif a {prix_profit:,.2f}"
+                          .replace(",", " ").replace(".", ",")
+                          + f" ({taux_profit * 100:g} %)")
+            coeur += "."
         if statut:
             coeur += f" Statut eToro : {statut}."
         # La reponse brute (courte) se voit TOUJOURS : plus jamais un
@@ -1137,6 +1215,54 @@ class Stella:
         # Et le panneau compte se rafraichit tout seul : le trade
         # apparait sous ses yeux sans attendre un clic.
         self.charger_compte()
+        # ORDRES EVANOUIS, adieu : quelques secondes apres
+        # l'acceptation, on redemande a eToro ce que devient l'ordre
+        # (statut, position ouverte, rejet tardif) — plus jamais un
+        # orderId perdu de vue.
+        if identifiant_ordre:
+            minuteur = threading.Timer(
+                5.0, self._verifier_ordre, args=(identifiant_ordre,))
+            minuteur.daemon = True
+            minuteur.start()
+
+    def _verifier_ordre(self, order_id):
+        """Le suivi d'ordre, dans un fil (jamais sur l'interface) : on
+        demande a eToro le sort de l'ordre, par son numero."""
+        from voline.bourse import compte, ordres
+        try:
+            k = compte.cles_reel(self._config_graphique())
+            etat = ordres.interroger_ordre(k, order_id)
+        except Exception as erreur:
+            self.racine.after(0, self._apres_verif_ordre,
+                              order_id, None, str(erreur))
+            return
+        self.racine.after(0, self._apres_verif_ordre,
+                          order_id, etat, None)
+
+    def _apres_verif_ordre(self, order_id, etat, erreur):
+        """Le sort de l'ordre se voit dans le tchat : statut, position
+        creee, ou la raison d'un rejet tardif."""
+        if erreur:
+            self.afficher(f"\u00b7 Ordre n\u00b0 {order_id} : impossible de "
+                          f"savoir son sort ({erreur})", "systeme")
+            return
+        import json
+        try:
+            texte = json.dumps(etat, ensure_ascii=False)[:400]
+        except (TypeError, ValueError):
+            texte = str(etat)[:400]
+        cru = texte.lower()
+        if "reject" in cru:
+            self.afficher(f"\u274c Ordre n\u00b0 {order_id} REJETE par eToro. "
+                          f"Sa reponse : {texte}", "systeme")
+        elif "positionid" in cru or "position_id" in cru:
+            self.afficher(f"\U0001f7e2 Ordre n\u00b0 {order_id} execute : la "
+                          f"position est ouverte.\n\u00b7 detail : {texte}",
+                          "systeme")
+            self.charger_compte()
+        else:
+            self.afficher(f"\u00b7 Ordre n\u00b0 {order_id} : {texte}",
+                          "systeme")
 
     # ---- sa vie de gerante (trades papier autonomes) --------------------------
 

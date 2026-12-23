@@ -113,15 +113,20 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
 
 def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
                  achat: bool = True, levier: int = 1,
-                 prix: float = None) -> dict:
+                 prix: float = None, taux_stop: float = None,
+                 taux_profit: float = None) -> dict:
     """Un ordre au marche sur le compte REEL de vif : `montant` dollars
-    (pas des unites) sur l'instrument, avec le `levier` choisi par vif
-    (1 = pas de levier, juste son argent). `prix` = dernier prix du
-    graphique, requis pour poser le stop de securite des que le levier
-    depasse 1 ou qu'on vend a decouvert (eToro l'exige). Achat = buy,
-    Vente = sell. Renvoie la reponse eToro (dict). Leve RuntimeError
-    en francais si eToro refuse, ValueError si la demande est
-    bancale."""
+    (pas des unites) sur l'instrument, avec le `levier` choisi par vif.
+    ATTENTION : chez eToro, montant x levier = l'exposition, et elle a
+    un MINIMUM (~1000 $) — 50 $ exigent donc au moins x20, x1 ne passe
+    que pour ~1000 $. `prix` = dernier prix du graphique (requis des
+    qu'un stop est necessaire). `taux_stop` / `taux_profit` = les
+    pourcentages choisis par vif, en fractions (0.05 = 5 %) ; sans
+    taux_stop, le stop de securite de 20 % s'applique des que eToro
+    l'exige (levier > 1 ou vente). Achat = buy, Vente = sellShort
+    (eToro v2 refuse « sell » a l'ouverture, verifie par son erreur
+    400). Renvoie la reponse eToro (dict). Leve RuntimeError en
+    francais si eToro refuse, ValueError si la demande est bancale."""
     # vif tape en francais : « 50,5 » est un montant, pas une erreur.
     montant = float(str(montant).replace(",", ".").strip())
     if not instrument_id or int(instrument_id) <= 0:
@@ -135,26 +140,58 @@ def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
         raise ValueError(
             "Levier inconnu : eToro propose "
             + ", ".join(str(l) for l in LEVIERS) + ".")
+    for nom, taux in (("stop", taux_stop), ("take profit", taux_profit)):
+        if taux is not None and not (0 < float(taux) < 0.9):
+            raise ValueError(
+                f"Le pourcentage de {nom} doit etre entre 0 et 90 %.")
     corps = {
         "action": "open",
-        "transaction": "buy" if achat else "sell",
+        # eToro v2 : ouvrir une vente a decouvert se dit « sellShort »
+        # (« sell » est refuse a l'ouverture, erreur 400 verifiee).
+        "transaction": "buy" if achat else "sellShort",
         "instrumentId": int(instrument_id),
         "orderType": "mkt",
         "amount": montant,
         "leverage": levier,
     }
-    # Le stop de securite : eToro l'exige des que le levier depasse 1
-    # ou qu'on vend a decouvert — et vif l'a paye trop cher un jour
-    # pour trader sans.
-    if levier > 1 or not achat:
+    # Les protections, en prix depuis le dernier cours du graphique :
+    # le stop de vif s'il l'a choisi, sinon le stop de securite de
+    # 20 % des que eToro l'exige (levier > 1 ou vente a decouvert).
+    besoin_stop = levier > 1 or not achat or taux_stop is not None
+    if besoin_stop or taux_profit is not None:
         if not prix or float(prix) <= 0:
             raise ValueError(
-                "Avec ce levier (ou en vente), eToro exige un stop : "
-                "ouvre d'abord le graphique du symbole, je place le "
-                "stop a partir de son dernier prix.")
-        corps["stopLossRate"] = round(
-            prix_stop_auto(float(prix), achat), 5)
+                "Pour poser stop/objectif (ou avec ce levier), il me "
+                "faut un prix : ouvre d'abord le graphique du symbole.")
+        prix = float(prix)
+        if taux_stop is not None:
+            part = float(taux_stop)
+        elif besoin_stop:
+            part = STOP_AUTO_POURCENT
+        else:
+            part = None
+        if part is not None:
+            corps["stopLossRate"] = round(
+                prix * (1 - part) if achat else prix * (1 + part), 5)
+        if taux_profit is not None:
+            part = float(taux_profit)
+            corps["takeProfitRate"] = round(
+                prix * (1 + part) if achat else prix * (1 - part), 5)
     texte = _envoyer(CHEMIN_ORDRE, k, corps)
+    try:
+        return json.loads(texte)
+    except ValueError:
+        return {"brut": texte}
+
+
+def interroger_ordre(k: dict, order_id) -> dict:
+    """Demande a eToro ce que devient un ordre (par son numero) :
+    statut, details d'execution, positions ouvertes ou fermees par
+    cet ordre. Lecture seule. Adresse (documentation officielle) :
+    GET /api/v1/trading/info/real/orders/{orderId}. Leve une
+    RuntimeError francais si eToro refuse."""
+    texte = etoro._demander(
+        f"/api/v1/trading/info/real/orders/{int(order_id)}", k)
     try:
         return json.loads(texte)
     except ValueError:
