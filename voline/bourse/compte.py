@@ -141,6 +141,7 @@ def lire_compte(k: dict) -> dict:
                                  or p.get("amount") or 0.0),
                 "cours": (float(p["currentRate"])
                           if p.get("currentRate") is not None else None),
+                "levier": float(p.get("leverage") or 1),
                 "gagne": (float(p["netProfit"])
                           if p.get("netProfit") is not None else None),
                 "stop": (None if p.get("isNoStopLoss")
@@ -245,25 +246,46 @@ def solde_texte(compte_lu: dict) -> str:
     return _argent(compte_lu.get("cash") or 0.0)
 
 
+def calcule_profit(position: dict):
+    """Le gain/perte FLOTTANT d'une position, en dollars : celui que
+    raconte eToro (netProfit) s'il le donne, sinon CALCULE par nous :
+    unites = montant x levier / entree, puis unites x (cours - entree)
+    pour un achat (l'inverse pour une vente). None si on ne peut ni le
+    lire ni le calculer (on n'affiche jamais un chiffre invente)."""
+    if position.get("gagne") is not None:
+        return float(position["gagne"])
+    cours = position.get("cours")
+    entree = position.get("entree")
+    montant = position.get("montant")
+    if not cours or not entree or not montant or entree <= 0:
+        return None
+    unites = float(montant) * float(position.get("levier") or 1) \
+        / float(entree)
+    ecart = (float(cours) - float(entree)
+             if position.get("sens") == "achat"
+             else float(entree) - float(cours))
+    return unites * ecart
+
+
 def profit_texte(position: dict):
-    """Le gain/perte FLOTTANT d'une position, tel que le raconte eToro
-    (netProfit) : « +12,40 $ » ou « -3,10 $ ». None si eToro n'a pas
-    donne la valeur (on n'invente jamais un chiffre)."""
-    gagne = position.get("gagne")
+    """« +12,40 $ » ou « -3,10 $ » (voir calcule_profit). None si rien
+    a afficher."""
+    gagne = calcule_profit(position)
     if gagne is None:
         return None
     signe = "+" if gagne >= 0 else "-"
-    return signe + _argent(abs(float(gagne)))
+    return signe + _argent(abs(gagne))
 
 
 def profit_total_texte(compte_lu: dict):
     """La somme des gains/pertes flottants de toutes les positions :
-    « +9,30 $ », ou None si eToro n'a donne aucune valeur."""
-    valeurs = [p.get("gagne") for p in compte_lu.get("positions", [])
-               if p.get("gagne") is not None]
+    « +9,30 $ », ou None si aucune valeur (lue ou calculee)."""
+    valeurs = [calcule_profit(p)
+               for p in compte_lu.get("positions", [])]
+    valeurs = [v for v in valeurs if v is not None]
     if not valeurs:
         return None
-    total = sum(float(v) for v in valeurs)
+    total = sum(valeurs)
     signe = "+" if total >= 0 else "-"
     return signe + _argent(abs(total))
 

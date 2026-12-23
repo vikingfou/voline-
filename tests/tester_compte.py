@@ -235,6 +235,53 @@ class TesterProfitsFlottants(unittest.TestCase):
             {"gagne": None}))
         self.assertIsNone(compte.profit_texte({}))
 
+    def test_le_profit_se_calcule_si_etoro_le_cache(self):
+        # Le portefeuille REEL ne raconte pas toujours netProfit : on
+        # le calcule depuis le cours (unites = montant x levier /
+        # entree). Achat : entree 100, cours 110, 100 $ x1 -> +10,00 $.
+        position = {"sens": "achat", "entree": 100.0, "cours": 110.0,
+                    "montant": 100.0, "levier": 1}
+        self.assertEqual(compte.profit_texte(position), "+10,00 $")
+
+    def test_le_profit_calcule_se_retourne_en_vente(self):
+        # Vente a decouvert : on gagne quand le cours DESCEND.
+        position = {"sens": "vente", "entree": 100.0, "cours": 90.0,
+                    "montant": 100.0, "levier": 1}
+        self.assertEqual(compte.profit_texte(position), "+10,00 $")
+        perdant = {"sens": "vente", "entree": 100.0, "cours": 110.0,
+                   "montant": 100.0, "levier": 1}
+        self.assertEqual(compte.profit_texte(perdant), "-10,00 $")
+
+    def test_le_levier_amplifie_le_profit_calcule(self):
+        # Le trade de vif : 50 $ x20 sur 25000, cours +100 ->
+        # unites = 50*20/25000 = 0,04 -> 0,04 x 100 = +4,00 $.
+        position = {"sens": "achat", "entree": 25000.0, "cours": 25100.0,
+                    "montant": 50.0, "levier": 20}
+        self.assertEqual(compte.profit_texte(position), "+4,00 $")
+
+    def test_le_profit_d_etoro_gagne_toujours(self):
+        # Si eToro donne netProfit, on l'affiche tel quel, on ne
+        # recalcule pas par-dessus.
+        position = {"sens": "achat", "entree": 100.0, "cours": 110.0,
+                    "montant": 100.0, "levier": 1, "gagne": 7.77}
+        self.assertEqual(compte.profit_texte(position), "+7,77 $")
+
+    def test_total_avec_melange_lu_et_calcule(self):
+        melange = {"positions": [
+            {"gagne": 12.4},
+            {"sens": "achat", "entree": 100.0, "cours": 110.0,
+             "montant": 100.0, "levier": 1},
+        ]}
+        self.assertEqual(compte.profit_total_texte(melange), "+22,40 $")
+
+    def test_calcul_impossible_ne_plante_pas(self):
+        self.assertIsNone(compte.calcule_profit(
+            {"sens": "achat", "entree": 0.0, "cours": 110.0,
+             "montant": 100.0}))
+        self.assertIsNone(compte.calcule_profit(
+            {"sens": "achat", "entree": 100.0, "cours": None,
+             "montant": 100.0}))
+
     def test_le_total_des_flottants(self):
         self.assertEqual(compte.profit_total_texte(self.compte_lu),
                          "+9,30 $")

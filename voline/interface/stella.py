@@ -953,6 +953,12 @@ class Stella:
                   bg=COULEURS["panneau_clair"], fg=COULEURS["sombre"],
                   activebackground=COULEURS["violet"],
                   activeforeground="white").pack(side="right")
+        # L'heure de la derniere mise a jour : la preuve visible que le
+        # panneau vit tout seul (toutes les 15 secondes).
+        self.etat_maj = tk.Label(ligne, text="", font=POLICE_PETITE,
+                                 fg=COULEURS["sombre"],
+                                 bg=COULEURS["panneau"])
+        self.etat_maj.pack(side="right", padx=(0, 8), pady=(6, 0))
         # Une RANGE par position : la ligne + une petite croix rouge
         # pour fermer d'un clic (SA main, comme Achat/Vente).
         self.cadre_positions = tk.Frame(cadre, bg=COULEURS["panneau"])
@@ -1061,6 +1067,8 @@ class Stella:
         compte_lu, noms, historique = paquet
         self.etat_compte.configure(text=compte.solde_texte(compte_lu),
                                    fg=COULEURS["texte"])
+        self.etat_maj.configure(
+            text=f"maj {time.strftime('%H:%M:%S')}")
         # Son gain/perte FLOTTANT total, en couleur, a cote du solde.
         flottant = compte.profit_total_texte(compte_lu)
         if flottant is not None:
@@ -1199,12 +1207,15 @@ class Stella:
                       "\u00b7 eToro la traite en quelques secondes : le "
                       "panneau se rafraichit tout seul.", "systeme")
         self.charger_compte()
-        # Et on reverifie 5 secondes plus tard : la position doit avoir
-        # disparu du panneau (comme le suivi d'ordre, adieu le flou).
-        minuteur = threading.Timer(
-            5.0, lambda: self.racine.after(0, self.charger_compte))
-        minuteur.daemon = True
-        minuteur.start()
+        # eToro debite la fermeture en plusieurs secondes (ordre
+        # asynchrone) : on reverifie PLUSIEURS fois (2 s, 6 s, 12 s)
+        # au lieu d'une seule, pour que la position disparaisse du
+        # panneau sans jamais avoir a cliquer Rafraichir a la main.
+        for delai in (2.0, 6.0, 12.0):
+            minuteur = threading.Timer(
+                delai, lambda: self.racine.after(0, self.charger_compte))
+            minuteur.daemon = True
+            minuteur.start()
 
     # ---- le one-clic trading de vif (SA main) ------------------------------
 
