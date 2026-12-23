@@ -57,15 +57,23 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
             return reponse.read().decode("utf-8")
     except urllib.error.HTTPError as erreur:
         if erreur.code == 400:
+            # La raison du refus peut vivre sous plusieurs formats :
+            # ProblemDetails.detail, autre JSON, ou texte brut. On lit
+            # TOUT et on n'avale rien — le silence a deja trop dure.
+            brut = ""
+            try:
+                brut = erreur.read().decode("utf-8", "replace")
+            except Exception:
+                pass
             detail = ""
             try:
-                detail = json.loads(erreur.read().decode("utf-8")) \
-                    .get("detail", "")
+                detail = json.loads(brut).get("detail", "") or ""
             except (ValueError, AttributeError):
                 pass
+            if not detail:
+                detail = brut[:300] if brut.strip() else "sans detail"
             raise RuntimeError(
-                "eToro refuse cet ordre (400)"
-                + (f" : {detail}" if detail else ".")) from erreur
+                f"eToro refuse cet ordre (400) : {detail}") from erreur
         if erreur.code == 401:
             raise RuntimeError(
                 "eToro refuse les cles Reel de config.json (verifie "

@@ -148,6 +148,21 @@ class TesterGardesFous(unittest.TestCase):
                 ordres.ouvrir_ordre(K, 28, 50.0)
         self.assertIn("insufficient funds", str(attrs.exception))
 
+    def test_erreur_400_sans_detail_montre_le_brut(self):
+        # eToro ne suit pas toujours le format attendu : quand il
+        # repond autre chose, le texte brut se voit (jamais de 400
+        # muet, celui-la nous a deja cache une panne entiere).
+        def fausse_urlopen(demande, timeout=20):
+            raise urllib.error.HTTPError(
+                demande.full_url, 400, "Bad Request", {},
+                io.BytesIO(b'{"title": "leverage not allowed"}'))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            with self.assertRaises(RuntimeError) as attrs:
+                ordres.ouvrir_ordre(K, 28, 50.0)
+        self.assertIn("leverage not allowed", str(attrs.exception))
+
     def test_reponse_illisible_ne_plante_pas(self):
         with mock.patch.object(ordres, "_envoyer",
                                return_value="pas du json"):

@@ -1054,6 +1054,7 @@ class Stella:
     def _envoyer_ordre(self, config, symbole, montant, achat, levier):
         from voline.bourse import compte, etoro, ordres
         k = compte.cles_reel(config)
+        identifiant = None
         try:
             identifiant = self._identifiant_flux(symbole)
             if identifiant is None:
@@ -1064,20 +1065,23 @@ class Stella:
                                           levier)
         except Exception as erreur:
             self.racine.after(0, self._apres_ordre, symbole, montant,
-                              achat, None, str(erreur))
+                              achat, identifiant, None, str(erreur))
             return
         self.racine.after(0, self._apres_ordre, symbole, montant,
-                          achat, reponse, None)
+                          achat, identifiant, reponse, None)
 
-    def _apres_ordre(self, symbole, montant, achat, reponse, erreur):
+    def _apres_ordre(self, symbole, montant, achat, identifiant,
+                     reponse, erreur):
         """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
         tchat (ordre parti, prix, erreur), jamais un silence."""
         import json
         self._ordre_en_cours = False
         sens = "Achat" if achat else "Vente"
+        qui = f" (instrument n\u00b0 {identifiant})" if identifiant else ""
         if erreur:
             self.etat_graphique.configure(text="echec ordre")
-            self.afficher(f"\u274c {sens} non passe : {erreur}", "systeme")
+            self.afficher(f"\u274c {sens} non passe{qui} : {erreur}",
+                          "systeme")
             return
         # Le montant et le levier sont retenus d'une session a l'autre
         # (son habitude a lui).
@@ -1105,7 +1109,7 @@ class Stella:
                 f"Sa reponse : {extrait}", "systeme")
             return
         coeur = (f"\U0001f7e2 {sens} R\u00c9EL pass\u00e9 : {montant:g} $ "
-                 f"de {symbole} (ton clic, ta main).")
+                 f"de {symbole}{qui} (ton clic, ta main).")
         if identifiant_ordre:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
         if statut:
