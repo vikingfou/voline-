@@ -66,6 +66,18 @@ def diagnostic_config(chemin: str, contenu=None, erreur: str = "") -> str:
         return (f"Je ne trouve pas config.json (je cherche ici : "
                 f"{chemin}).\n{suite}")
     cles = sorted(c for c in contenu if "etoro" in str(c).lower())
+    # Des noms qui RESSEMBLENT mais ne sont pas exacts ("etoro_api_key_real",
+    # "cle_reel", "etoro_reel"...) : le piege classique du collage.
+    cousins = sorted(
+        c for c in contenu
+        if c not in ("etoro_api_key_reel", "etoro_user_key_reel")
+        and ("reel" in str(c).lower() or "real" in str(c).lower()))
+    if cousins:
+        return (f"J'ai bien lu TON config.json — le fichier que je lis est : "
+                f"{chemin}.\nJ'y vois des cles qui ressemblent aux bonnes : "
+                f"{', '.join(cousins)} — mais les noms EXACTS attendus sont "
+                "\"etoro_api_key_reel\" et \"etoro_user_key_reel\" "
+                "(tout en minuscules, _reel a la fin).\n" + suite)
     if "etoro_api_key_reel" in contenu or "etoro_user_key_reel" in contenu:
         vides = [c for c in ("etoro_api_key_reel", "etoro_user_key_reel")
                  if not str(contenu.get(c) or "").strip()]
@@ -77,11 +89,14 @@ def diagnostic_config(chemin: str, contenu=None, erreur: str = "") -> str:
                 "ai pas trouvees au chargement : clique sur Rafra\u00eechir, "
                 f"ou relance Stella.\n{suite}")
     if cles:
-        return ("J'ai bien lu ton config.json, et j'y vois comme cles "
-                f"eToro : {', '.join(cles)} — ce sont les cles DEMO. "
-                "Il me manque les cles de l'environnement Reel : "
-                "\"etoro_api_key_reel\" et \"etoro_user_key_reel\" "
-                f"(attention au nom exact).\n{suite}")
+        return (f"J'ai bien lu TON config.json — le fichier que je lis est : "
+                f"{chemin}.\nJ'y vois comme cles eToro : {', '.join(cles)} "
+                "— ce sont les cles DEMO. Il me manque les cles de "
+                "l'environnement Reel : \"etoro_api_key_reel\" et "
+                "\"etoro_user_key_reel\" (attention au nom exact).\n"
+                "Si tu crois les avoir deja colles : verifie que c'etait "
+                "BIEN ce fichier-la (une vieille extraction de ZIP en "
+                "contient peut-etre une copie).\n" + suite)
     return (f"J'ai bien lu ton config.json ({chemin}), mais il ne "
             f"contient aucune cle eToro du tout.\n{suite}")
 

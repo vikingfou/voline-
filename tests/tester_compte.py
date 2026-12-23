@@ -153,12 +153,28 @@ class TesterDiagnosticConfig(unittest.TestCase):
         self.assertIn("derniere modification", texte)
 
     def test_seulement_les_cles_demo_sont_vues(self):
-        texte = compte.diagnostic_config("config.json", contenu={
+        texte = compte.diagnostic_config("C:\\voline\\config.json", contenu={
             "etoro_api_key": "demo", "etoro_user_key": "demo",
             "temperature": 0.8})
         self.assertIn("etoro_api_key, etoro_user_key", texte)
         self.assertIn("cles DEMO", texte)
         self.assertIn("etoro_api_key_reel", texte)
+        # LE chemin du fichier lu est toujours dit : c'est comme ca qu'on
+        # demasque la vieille extraction de ZIP modifiee par erreur.
+        self.assertIn("C:\\voline\\config.json", texte)
+
+    def test_noms_qui_ressemblent_sont_demasques(self):
+        texte = compte.diagnostic_config("config.json", contenu={
+            "etoro_api_key_real": "x", "etoro_user_key_real": "y"})
+        self.assertIn("ressemblent", texte)
+        self.assertIn("etoro_api_key_real", texte)
+        self.assertIn("noms EXACTS", texte)
+
+    def test_nom_sans_reel_pas_pris_pour_un_cousin(self):
+        texte = compte.diagnostic_config("config.json", contenu={
+            "etoro_api_key": "a", "etoro_user_key": "b"})
+        self.assertNotIn("ressemblent", texte)
+        self.assertIn("cles DEMO", texte)
 
     def test_aucune_cle_etoro_du_tout(self):
         texte = compte.diagnostic_config("config.json",
