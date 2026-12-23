@@ -32,6 +32,10 @@ CHEMIN_ORDRE = "/api/v2/trading/execution/orders"
 # refuse. On filtre avant d'envoyer, pour un message clair.
 MONTANT_MINIMUM = 10.0
 
+# Les leviers proposes par eToro pour son one-clic trading : rien en
+# dehors de cette liste ne part vers eToro.
+LEVIERS = (1, 2, 5, 10, 20)
+
 
 def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
     """Un appel POST a eToro (execution) ; leve une RuntimeError au
@@ -84,9 +88,10 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
 
 
 def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
-                 achat: bool = True) -> dict:
+                 achat: bool = True, levier: int = 1) -> dict:
     """Un ordre au marche sur le compte REEL de vif : `montant` dollars
-    (pas des unites) sur l'instrument. Achat = buy, Vente = sell.
+    (pas des unites) sur l'instrument, avec le `levier` choisi par vif
+    (1 = pas de levier, juste son argent). Achat = buy, Vente = sell.
     Renvoie la reponse eToro (dict). Leve RuntimeError en francais si
     eToro refuse, ValueError si la demande est bancale."""
     # vif tape en francais : « 50,5 » est un montant, pas une erreur.
@@ -97,13 +102,18 @@ def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
         raise ValueError(
             f"eToro n'accepte pas moins de {MONTANT_MINIMUM:.0f} $ "
             "par ordre.")
+    levier = int(levier)
+    if levier not in LEVIERS:
+        raise ValueError(
+            "Levier inconnu : eToro propose "
+            + ", ".join(str(l) for l in LEVIERS) + ".")
     corps = {
         "action": "open",
         "transaction": "buy" if achat else "sell",
         "instrumentId": int(instrument_id),
         "orderType": "mkt",
         "amount": montant,
-        "leverage": 1,
+        "leverage": levier,
     }
     texte = _envoyer(CHEMIN_ORDRE, k, corps)
     try:

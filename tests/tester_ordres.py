@@ -63,6 +63,36 @@ class TesterEnvoiOrdre(unittest.TestCase):
         self.assertIn("x-user-key", entetes)
         self.assertEqual(reponse["orderId"], "1234567")
 
+    def test_le_levier_choisi_part_dans_le_corps(self):
+        capture = {}
+
+        def fausse_urlopen(demande, timeout=20):
+            capture["corps"] = json.loads(demande.data.decode("utf-8"))
+            return _reponse_fausse(REPONSE_ORDRE.encode("utf-8"))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            ordres.ouvrir_ordre(K, 28, 50.0, achat=True, levier=20)
+        self.assertEqual(capture["corps"]["leverage"], 20)
+
+    def test_par_defaut_pas_de_levier(self):
+        capture = {}
+
+        def fausse_urlopen(demande, timeout=20):
+            capture["corps"] = json.loads(demande.data.decode("utf-8"))
+            return _reponse_fausse(REPONSE_ORDRE.encode("utf-8"))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            ordres.ouvrir_ordre(K, 28, 50.0)
+        self.assertEqual(capture["corps"]["leverage"], 1)
+
+    def test_levier_inconnu_refuse_avant_denvoyer(self):
+        with mock.patch.object(ordres, "_envoyer") as envoyer:
+            with self.assertRaises(ValueError):
+                ordres.ouvrir_ordre(K, 28, 50.0, levier=7)
+        envoyer.assert_not_called()
+
     def test_une_vente_dit_sell(self):
         capture = {}
 

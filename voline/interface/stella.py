@@ -229,6 +229,16 @@ class Stella:
                   activeforeground="white",
                   command=lambda: self.clic_trader(True)
                   ).pack(side="right", padx=(0, 0))
+        # Le levier du one-clic, choisi par vif (1 = juste son argent) :
+        # une petite liste deroulante, retenue d'une session a l'autre.
+        self.levier_choisi = tk.StringVar(
+            value=str(self._config_graphique().get("levier_un_clic", 1)))
+        tk.OptionMenu(barre, self.levier_choisi,
+                      *[str(l) for l in (1, 2, 5, 10, 20)]
+                      ).pack(side="right", padx=(6, 0))
+        tk.Label(barre, text="levier", font=POLICE_PETITE,
+                 fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="right")
 
         # Le canevas peint par notre peintre fait main. Il se navigue
         # a la molette (zoom) et au clic-glisser (defilement), comme
@@ -1034,12 +1044,14 @@ class Stella:
         self._ordre_en_cours = True
         sens = "ACHAT" if achat else "VENTE"
         self.etat_graphique.configure(
-            text=f"ordre {sens} {montant:g} $ en cours...")
+            text=f"ordre {sens} {montant:g} $ (x{self.levier_choisi.get()}) "
+                 "en cours...")
         threading.Thread(target=self._envoyer_ordre,
-                         args=(config, symbole, montant, achat),
+                         args=(config, symbole, montant, achat,
+                               self.levier_choisi.get()),
                          daemon=True).start()
 
-    def _envoyer_ordre(self, config, symbole, montant, achat):
+    def _envoyer_ordre(self, config, symbole, montant, achat, levier):
         from voline.bourse import compte, etoro, ordres
         k = compte.cles_reel(config)
         try:
@@ -1048,7 +1060,8 @@ class Stella:
                 raise RuntimeError(
                     f"Je ne trouve pas le symbole {symbole} chez eToro : "
                     "verifie son orthographe (ex. NSDQ100, BTC, AAPL).")
-            reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat)
+            reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat,
+                                          levier)
         except Exception as erreur:
             self.racine.after(0, self._apres_ordre, symbole, montant,
                               achat, None, str(erreur))
@@ -1066,9 +1079,12 @@ class Stella:
             self.etat_graphique.configure(text="echec ordre")
             self.afficher(f"\u274c {sens} non passe : {erreur}", "systeme")
             return
-        # Le montant est retenu d'une session a l'autre (son habitude).
+        # Le montant et le levier sont retenus d'une session a l'autre
+        # (son habitude a lui).
         from voline import configuration
-        configuration.enregistrer_valeurs({"montant_un_clic": montant})
+        configuration.enregistrer_valeurs({
+            "montant_un_clic": montant,
+            "levier_un_clic": int(self.levier_choisi.get() or 1)})
         self.etat_graphique.configure(
             text=f"{sens} {montant:g} $ envoy\u00e9")
         identifiant_ordre = ""
