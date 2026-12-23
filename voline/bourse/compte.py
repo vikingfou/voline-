@@ -20,6 +20,7 @@ explique comment la creer.
 """
 
 import json
+import time
 
 from voline.bourse import etoro
 
@@ -163,7 +164,7 @@ def lire_compte(k: dict) -> dict:
             "miroirs": len(miroirs)}
 
 
-def lire_historique(k: dict, limite: int = 10) -> list:
+def lire_historique(k: dict, limite: int = 50) -> list:
     """Les trades FERMES recemment (les gains REALISES, ce qui rentre
     dans le compte, pas le flottant) : GET /api/v1/trading/info/trade/
     history (le REEL : sans /demo/). Une liste au propre, meme forme
@@ -199,6 +200,52 @@ def lire_historique(k: dict, limite: int = 10) -> list:
         except (TypeError, ValueError):
             continue   # une ligne etrange ne bloque pas les autres
     return propres
+
+
+def _pnL_de(objet):
+    """Le gain flottant cache dans un bloc eToro : unrealizedPnL.pnL
+    (ou pnl, ou la valeur directe). None s'il n'y est pas."""
+    if not isinstance(objet, dict):
+        return None
+    bloc = objet.get("unrealizedPnL")
+    if isinstance(bloc, dict):
+        for cle in ("pnL", "pnl", "value"):
+            if bloc.get(cle) is not None:
+                try:
+                    return float(bloc[cle])
+                except (TypeError, ValueError):
+                    pass
+    elif bloc is not None:
+        try:
+            return float(bloc)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def lire_pnl(k: dict) -> dict:
+    """Les gains flottants TELS QUE eToro les calcule lui-meme : GET
+    /api/v1/trading/info/real/pnl (le REEL : sans /demo/). C'est LA
+    que vit le P/L : le portefeuille seul ne le raconte pas, ce qui a
+    laisse le panneau muet. Renvoie {"total": x ou None,
+    "par_position": {positionID: valeur}}. Leve une RuntimeError
+    francais si eToro refuse."""
+    texte = etoro._demander("/api/v1/trading/info/real/pnl", k)
+    try:
+        brut = json.loads(texte)
+    except ValueError:
+        raise RuntimeError("eToro m'a repondu un P/L illisible.")
+    par_position = {}
+    for p in (brut.get("positions") if isinstance(brut, dict) else None) or []:
+        try:
+            identifiant = int(p.get("positionID") or p.get("positionId")
+                              or 0)
+        except (TypeError, ValueError):
+            continue
+        valeur = _pnL_de(p)
+        if identifiant and valeur is not None:
+            par_position[identifiant] = valeur
+    return {"total": _pnL_de(brut), "par_position": par_position}
 
 
 def noms_instruments(identifiants: list, k: dict) -> dict:
@@ -317,6 +364,22 @@ def lignes_positions(compte_lu: dict, noms: dict) -> list:
     """Une ligne par position reelle (voir ligne_position)."""
     return [ligne_position(p, noms)
             for p in compte_lu.get("positions", [])]
+
+
+def profit_du_jour(historique: list, aujourdhui: str = None):
+    """Le total REALISE de la journee : somme des trades fermes dont
+    la date de fermeture est aujourd'hui. « +9,30 $ », ou None si
+    rien de ferme aujourd'hui."""
+    if aujourdhui is None:
+        aujourdhui = time.strftime("%Y-%m-%d")
+    valeurs = [float(t["gagne"]) for t in historique
+               if t.get("gagne") is not None
+               and str(t.get("heure") or "").startswith(aujourdhui)]
+    if not valeurs:
+        return None
+    total = sum(valeurs)
+    signe = "+" if total >= 0 else "-"
+    return signe + _argent(abs(total))
 
 
 def ligne_historique(trade: dict, noms: dict) -> str:

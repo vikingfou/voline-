@@ -939,11 +939,14 @@ class Stella:
         self.etat_profit = tk.Label(ligne, text="", font=POLICE_PETITE,
                                     bg=COULEURS["panneau"])
         self.etat_profit.pack(side="left", padx=(10, 0), pady=(6, 0))
-        # Et ce qu'il a REALISE (trades fermes, ce qui est veritablement
-        # rentre dans le compte) : une deuxieme couleur a cote.
+        # Et ce qu'il a REALISE (trades fermes) + le total du jour :
+        # a cote du solde, comme demande, en vert ou rouge.
         self.etat_realise = tk.Label(ligne, text="", font=POLICE_PETITE,
                                      bg=COULEURS["panneau"])
         self.etat_realise.pack(side="left", padx=(8, 0), pady=(6, 0))
+        self.etat_jour = tk.Label(ligne, text="", font=POLICE_PETITE,
+                                  bg=COULEURS["panneau"])
+        self.etat_jour.pack(side="left", padx=(8, 0), pady=(6, 0))
         tk.Label(ligne, text="  tes clics, son affichage",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="left", pady=(6, 0))
@@ -1026,6 +1029,18 @@ class Stella:
             compte_lu = compte.lire_compte(k)
             noms = compte.noms_instruments(
                 [p["instrument"] for p in compte_lu["positions"]], k)
+            # LE P/L OFFICIEL : il vit dans /real/pnl, pas dans le
+            # portefeuille (c'est pour ca que le panneau est reste
+            # muet). On colle le chiffre d'eToro sur chaque position
+            # qui n'en a pas encore. Si l'appel bute, le reste vit.
+            pnl = {"total": None, "par_position": {}}
+            try:
+                pnl = compte.lire_pnl(k)
+                for p in compte_lu["positions"]:
+                    if p["gagne"] is None and p["id"] in pnl["par_position"]:
+                        p["gagne"] = pnl["par_position"][p["id"]]
+            except Exception:
+                pass
             # Les trades FERMES (gains realises) : si eToro boude sur
             # cet appel-la, le reste du panneau ne meurt pas avec.
             historique = []
@@ -1042,7 +1057,7 @@ class Stella:
                               auto)
             return
         self.racine.after(0, self._afficher_compte,
-                          (compte_lu, noms, historique), None, auto)
+                          (compte_lu, noms, historique, pnl), None, auto)
 
     def _afficher_compte(self, paquet, erreur_texte, auto=False):
         """Le resultat arrive du fil : on repeint le panneau ici, sur
@@ -1064,13 +1079,18 @@ class Stella:
                      justify="left").pack(anchor="w")
             return
         from voline.bourse import compte
-        compte_lu, noms, historique = paquet
+        compte_lu, noms, historique, pnl = paquet
         self.etat_compte.configure(text=compte.solde_texte(compte_lu),
                                    fg=COULEURS["texte"])
         self.etat_maj.configure(
             text=f"maj {time.strftime('%H:%M:%S')}")
-        # Son gain/perte FLOTTANT total, en couleur, a cote du solde.
-        flottant = compte.profit_total_texte(compte_lu)
+        # Son gain/perte FLOTTANT total : le chiffre OFFICIEL d'eToro
+        # (/real/pnl) s'il est la, sinon notre calcul maison.
+        flottant = None
+        if pnl.get("total") is not None:
+            flottant = compte.profit_texte({"gagne": pnl["total"]})
+        if flottant is None:
+            flottant = compte.profit_total_texte(compte_lu)
         if flottant is not None:
             couleur = COULEURS["vert"] if flottant.startswith("+") \
                 else COULEURS["rouge"]
@@ -1091,22 +1111,31 @@ class Stella:
                          text=f"(+ {compte_lu['miroirs']} copie(s) de trading)",
                          font=POLICE_PETITE, fg=COULEURS["sombre"],
                          bg=COULEURS["panneau"]).pack(anchor="w")
-        # Ses gains REALISES : les trades fermes, ce qui est vraiment
-        # rentre dans le compte (distingue du flottant d'au-dessus).
+        # Ses gains REALISES + le total DU JOUR, a cote du solde :
+        # ce qui est vraiment rentre dans le compte, aujourd'hui et en
+        # tout (distingue du flottant d'au-dessus).
+        realise = compte.profit_total_texte({"positions": historique}) \
+            if historique else None
+        if realise is not None:
+            couleur = COULEURS["vert"] if realise.startswith("+") \
+                else COULEURS["rouge"]
+            self.etat_realise.configure(text=f"réalisé {realise}",
+                                        fg=couleur)
+        else:
+            self.etat_realise.configure(text="")
+        jour = compte.profit_du_jour(historique) if historique else None
+        if jour is not None:
+            couleur = COULEURS["vert"] if jour.startswith("+") \
+                else COULEURS["rouge"]
+            self.etat_jour.configure(text=f"jour {jour}", fg=couleur)
+        else:
+            self.etat_jour.configure(text="")
         if historique:
-            realise = compte.profit_total_texte({"positions": historique})
-            if realise is not None:
-                couleur = COULEURS["vert"] if realise.startswith("+") \
-                    else COULEURS["rouge"]
-                self.etat_realise.configure(text=f"réalisé {realise}",
-                                            fg=couleur)
             tk.Label(self.cadre_positions, text="— fermés —",
                      font=POLICE_PETITE, fg=COULEURS["sombre"],
                      bg=COULEURS["panneau"]).pack(anchor="w", pady=(4, 0))
             for trade in historique:
                 self._rangee_historique(trade, noms)
-        else:
-            self.etat_realise.configure(text="")
 
     def _rangee_historique(self, trade, noms):
         """Une ligne de trade ferme : vert si gagnant, rouge si perdant.

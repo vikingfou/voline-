@@ -316,6 +316,43 @@ HISTORIQUE_REEL = """[
 ]"""
 
 
+PNL_REEL = """{"credits": 734.55, "positions": [
+  {"positionID": 987654321, "instrumentID": 28,
+   "unrealizedPnL": {"pnL": 12.4}},
+  {"positionID": 987654322, "instrumentID": 1001,
+   "unrealizedPnL": {"pnL": -3.1}}
+], "mirrors": []}"""
+
+
+class TesterPnlOfficiel(unittest.TestCase):
+    """LE P/L tel que eToro le calcule : il vit dans /real/pnl, pas
+    dans le portefeuille (c'est ce qui a laisse le panneau muet)."""
+
+    def test_la_bonne_adresse_est_demandee(self):
+        with mock.patch.object(compte.etoro, "_demander",
+                               return_value=PNL_REEL) as demande:
+            compte.lire_pnl(K)
+        chemin = demande.call_args[0][0]
+        self.assertIn("/api/v1/trading/info/real/pnl", chemin)
+        self.assertNotIn("demo", chemin)
+
+    def test_le_pnl_de_chaque_position_est_lu(self):
+        with _reponse(PNL_REEL):
+            pnl = compte.lire_pnl(K)
+        self.assertEqual(pnl["par_position"][987654321], 12.4)
+        self.assertEqual(pnl["par_position"][987654322], -3.1)
+
+    def test_un_bloc_illisible_ne_plante_pas(self):
+        with _reponse("pas du json"):
+            with self.assertRaises(RuntimeError):
+                compte.lire_pnl(K)
+
+    def test_reponse_etrange_dit_aucune_valeur(self):
+        with _reponse('{"coup dur": true}'):
+            pnl = compte.lire_pnl(K)
+        self.assertEqual(pnl, {"total": None, "par_position": {}})
+
+
 class TesterHistorique(unittest.TestCase):
     """Les gains REALISES : les trades fermes, ce qui est veritablement
     rentre dans le compte (distingue du flottant)."""
@@ -327,7 +364,16 @@ class TesterHistorique(unittest.TestCase):
         chemin = demande.call_args[0][0]
         self.assertIn("/api/v1/trading/info/trade/history", chemin)
         self.assertNotIn("demo", chemin)
-        self.assertEqual(demande.call_args[0][2]["limit"], 10)
+        self.assertEqual(demande.call_args[0][2]["limit"], 50)
+
+    def test_le_total_du_jour_ne_compte_que_les_trades_du_jour(self):
+        with _reponse(HISTORIQUE_REEL):
+            historique = compte.lire_historique(K)
+        # le premier trade est ferme le 2026-12-22, le second aussi
+        self.assertEqual(compte.profit_du_jour(
+            historique, aujourdhui="2026-12-22"), "+9,30 $")
+        self.assertIsNone(compte.profit_du_jour(
+            historique, aujourdhui="2026-12-23"))
 
     def test_les_trades_se_lisent_au_propre(self):
         with _reponse(HISTORIQUE_REEL):
