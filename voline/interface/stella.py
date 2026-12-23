@@ -469,6 +469,78 @@ class Stella:
         self._marquer_indicateurs()
         self._sauver_reglages()
         self._peindre_graphique()
+
+    def _instrument_cite(self, texte: str, k: dict):
+        """Le symbole que vif cite dans sa phrase (« mets le stop de
+        ma position NSDQ100 a 27500 »), traduit en identifiant eToro.
+        Rend None s'il n'y a pas de symbole reconnu."""
+        import re as _re
+        for candidat in _re.findall(r"\b[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]+)?\b",
+                                    texte or ""):
+            identifiant = etoro.chercher_instrument_id(candidat, k)
+            if identifiant is not None:
+                return identifiant
+        return None
+
+    def regler_protections(self, texte: str):
+        """Une demande de protection sur le compte DEMO eToro de vif
+        (« mets le stop a 27500 », « take profit a 29000 », « stop
+        suiveur », « retire le take profit »). Elle lit ses positions,
+        choisit la bonne et envoie le reglement a eToro. Rend une
+        confirmation, une question si l'ordre est flou, ou None si la
+        phrase n'en etait pas une. DEMO uniquement : le compte reel de
+        vif reste hors de portee, decide avec lui."""
+        from voline.bourse import protections
+        ordre = protections.traduire_ordre_protection(texte)
+        if ordre is None:
+            return None
+        config = self._config_graphique()
+        if not etoro.est_configure(config):
+            return ("Je ne peux pas toucher a tes protections : je "
+                    "n'ai pas tes cles eToro dans config.json.")
+        k = etoro.cles(config)
+        positions = protections.positions_ouvertes(k)
+        instrument = self._instrument_cite(texte, k)
+        position = protections.choisir_position(positions, instrument)
+        if position is None:
+            if not positions:
+                return ("Je ne vois aucune position ouverte sur ton "
+                        "compte DEMO : rien a proteger pour le "
+                        "moment.")
+            return ("Tu as plusieurs positions ouvertes sur ta DEMO, "
+                    "dis-moi laquelle je regle (cite son symbole) :\n"
+                    + protections.decrire_positions(positions))
+        cible = ordre["cible"]
+        supprimer = ordre["supprimer"]
+        valeur = ordre["valeur"]
+        if not supprimer and valeur is None:
+            quoi = "le stop" if cible == "stop" else (
+                "l'objectif" if cible == "profit" else "la protection")
+            return f"D'accord, mais {quoi} a quel prix ?"
+        stop = valeur if cible in ("stop", "les deux") else None
+        profit = valeur if cible in ("profit", "les deux") else None
+        suiveur = (ordre["suiveur"] if cible in ("stop", "les deux")
+                   else None)
+        protections.modifier_protections(
+            k, position["id"], stop=stop, profit=profit, suiveur=suiveur,
+            clear_stop=supprimer and cible != "profit",
+            clear_profit=supprimer and cible != "stop")
+        entree = f"{position['entree']:g}"
+        if supprimer:
+            quoi = "le stop" if cible == "stop" else (
+                "l'objectif" if cible == "profit"
+                else "le stop et l'objectif")
+            return (f"C'est fait : j'ai retire {quoi} de ta position "
+                    f"(entree a {entree}) sur ton compte DEMO.")
+        morceaux = []
+        if stop is not None:
+            morceaux.append(f"stop a {stop:g}"
+                            + (" (suiveur)" if ordre["suiveur"] else ""))
+        if profit is not None:
+            morceaux.append(f"objectif a {profit:g}")
+        return ("C'est fait : sur ta position DEMO (entree a "
+                f"{entree}), je viens de poser "
+                + " et ".join(morceaux) + ".")
         nom_complet = self.nom_indicateur(nom)
         if not reglage.get("actif"):
             return (f"C'est fait : {nom_complet} est regle, mais pas "
@@ -967,6 +1039,10 @@ class Stella:
         # Sa main d'argent : « achete 200 euros » venant d'elle ou de
         # lui execute un trade PAPIER sur son portefeuille a elle.
         self.discussion.action_portefeuille = self.trader_sur_ordre
+        # Sa main des protections : « mets le stop a 27500 » regle le
+        # Stop Loss / Take Profit d'une position du compte DEMO eToro
+        # de vif. DEMO uniquement, jamais le compte reel.
+        self.discussion.action_protections = self.regler_protections
         self.saluer()
         self.charger_graphique()
         self.racine.mainloop()

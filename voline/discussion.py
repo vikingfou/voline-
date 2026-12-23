@@ -83,6 +83,11 @@ class Discussion:
         # confirmation, ou None. vif et VOLINE l'utilisent toutes
         # les deux — c'est SON argent a elle, jamais du reel.
         self.action_portefeuille = None
+        # La main des protections : une fonction (posee par Stella)
+        # qui regle le Stop Loss / Take Profit d'une position du
+        # compte DEMO eToro de vif (« mets le stop a 27500 ») et rend
+        # une confirmation, ou None. DEMO uniquement, jamais le reel.
+        self.action_protections = None
 
     # ---- cerveau GGUF -------------------------------------------------------
 
@@ -177,6 +182,18 @@ class Discussion:
             print(f"[Trade papier rate] {erreur}", file=sys.stderr)
             return None
 
+    def _executer_action_protections(self, texte: str):
+        """Passe la phrase a la main des protections (SL/TP du compte
+        DEMO eToro). Jamais fatale : si la main dort ou bute, la
+        conversation continue."""
+        if self.action_protections is None:
+            return None
+        try:
+            return self.action_protections(texte)
+        except Exception as erreur:
+            print(f"[Reglage de protection rate] {erreur}", file=sys.stderr)
+            return None
+
     def consulter_gestion(self, briefing: str) -> str:
         """Le moment de gestion : a intervalles reguliers, Stella lit
         a VOLINE l'etat du marche (tous les indicateurs) et son argent,
@@ -234,6 +251,13 @@ class Discussion:
         # Un ordre de trade papier (« achete 200 euros ») : travail de
         # main aussi, le cerveau n'a rien a inventer la-dessus.
         confirmation = self._executer_action_portefeuille(texte)
+        if confirmation:
+            self.memoire.ajouter("voline", confirmation)
+            return confirmation
+        # Une protection a regler sur le compte DEMO eToro (« mets le
+        # stop a 27500 ») : travail de main encore — mais DEMO
+        # uniquement, jamais le compte reel de vif.
+        confirmation = self._executer_action_protections(texte)
         if confirmation:
             self.memoire.ajouter("voline", confirmation)
             return confirmation
