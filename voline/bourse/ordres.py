@@ -212,14 +212,17 @@ def _prix_fr(valeur: float) -> str:
 CHEMIN_FERMETURE = "/api/v1/trading/execution/market-close-orders/positions"
 
 
-def fermer_position(k: dict, position_id) -> dict:
+def fermer_position(k: dict, position_id, instrument_id) -> dict:
     """Ferme TOUTE la position `position_id` au marche, sur le compte
     REEL de vif (son clic sur la petite croix de Stella, jamais une
-    decision du cerveau). Corps vide = on ferme toutes les unites.
+    decision du cerveau). Le corps DOIT porter l'InstrumentId (erreur
+    400 d'eToro mot pour mot : "The instrument id does not exist" sans
+    lui) et UnitsToDeduct = null (toute la position, doc officielle).
     Renvoie la reponse eToro (dict). Leve RuntimeError en francais si
     eToro refuse."""
     texte = _envoyer(
-        f"{CHEMIN_FERMETURE}/{int(position_id)}", k, {})
+        f"{CHEMIN_FERMETURE}/{int(position_id)}", k,
+        {"InstrumentId": int(instrument_id), "UnitsToDeduct": None})
     try:
         return json.loads(texte)
     except ValueError:

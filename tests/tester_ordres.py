@@ -321,14 +321,18 @@ class TesterFermeture(unittest.TestCase):
 
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
-            reponse = ordres.fermer_position(K, 1621284697)
+            reponse = ordres.fermer_position(K, 1621284697, 28)
         # On ferme par IDENTIFIANT de position (doc officielle), sur
         # le REEL : jamais de /demo/ dans le chemin.
         self.assertIn("/api/v1/trading/execution/market-close-orders/"
                       "positions/1621284697", capture["url"])
         self.assertNotIn("demo", capture["url"])
-        # Corps vide = toute la position se ferme.
-        self.assertEqual(json.loads(capture["corps"]), {})
+        # eToro EXIGE l'InstrumentId dans le corps (erreur 400 mot pour
+        # mot : "The instrument id does not exist" sans lui), et
+        # UnitsToDeduct = null = toute la position.
+        corps = json.loads(capture["corps"])
+        self.assertEqual(corps["InstrumentId"], 28)
+        self.assertIsNone(corps["UnitsToDeduct"])
         self.assertEqual(reponse, {})
 
     def test_fermeture_illisible_ne_plante_pas(self):
@@ -337,7 +341,7 @@ class TesterFermeture(unittest.TestCase):
 
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
-            reponse = ordres.fermer_position(K, 42)
+            reponse = ordres.fermer_position(K, 42, 28)
         self.assertIn("brut", reponse)
 
     def test_fermeture_403_parle_de_la_permission_ecriture(self):
@@ -348,7 +352,7 @@ class TesterFermeture(unittest.TestCase):
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
             with self.assertRaises(RuntimeError) as attrs:
-                ordres.fermer_position(K, 42)
+                ordres.fermer_position(K, 42, 28)
         self.assertIn("Ecriture", str(attrs.exception))
 
     def test_fermeture_400_rapporte_la_raison(self):
@@ -360,7 +364,7 @@ class TesterFermeture(unittest.TestCase):
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
             with self.assertRaises(RuntimeError) as attrs:
-                ordres.fermer_position(K, 42)
+                ordres.fermer_position(K, 42, 28)
         self.assertIn("position already closed", str(attrs.exception))
 
 

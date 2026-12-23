@@ -939,6 +939,11 @@ class Stella:
         self.etat_profit = tk.Label(ligne, text="", font=POLICE_PETITE,
                                     bg=COULEURS["panneau"])
         self.etat_profit.pack(side="left", padx=(10, 0), pady=(6, 0))
+        # Et ce qu'il a REALISE (trades fermes, ce qui est veritablement
+        # rentre dans le compte) : une deuxieme couleur a cote.
+        self.etat_realise = tk.Label(ligne, text="", font=POLICE_PETITE,
+                                     bg=COULEURS["panneau"])
+        self.etat_realise.pack(side="left", padx=(8, 0), pady=(6, 0))
         tk.Label(ligne, text="  tes clics, son affichage",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="left", pady=(6, 0))
@@ -1015,12 +1020,23 @@ class Stella:
             compte_lu = compte.lire_compte(k)
             noms = compte.noms_instruments(
                 [p["instrument"] for p in compte_lu["positions"]], k)
+            # Les trades FERMES (gains realises) : si eToro boude sur
+            # cet appel-la, le reste du panneau ne meurt pas avec.
+            historique = []
+            try:
+                historique = compte.lire_historique(k)
+                manquants = [t["instrument"] for t in historique
+                             if t["instrument"] not in noms]
+                if manquants:
+                    noms.update(compte.noms_instruments(manquants, k))
+            except Exception:
+                historique = []
         except Exception as erreur:
             self.racine.after(0, self._afficher_compte, None, str(erreur),
                               auto)
             return
-        self.racine.after(0, self._afficher_compte, (compte_lu, noms),
-                          None, auto)
+        self.racine.after(0, self._afficher_compte,
+                          (compte_lu, noms, historique), None, auto)
 
     def _afficher_compte(self, paquet, erreur_texte, auto=False):
         """Le resultat arrive du fil : on repeint le panneau ici, sur
@@ -1042,7 +1058,7 @@ class Stella:
                      justify="left").pack(anchor="w")
             return
         from voline.bourse import compte
-        compte_lu, noms = paquet
+        compte_lu, noms, historique = paquet
         self.etat_compte.configure(text=compte.solde_texte(compte_lu),
                                    fg=COULEURS["texte"])
         # Son gain/perte FLOTTANT total, en couleur, a cote du solde.
@@ -1067,6 +1083,37 @@ class Stella:
                          text=f"(+ {compte_lu['miroirs']} copie(s) de trading)",
                          font=POLICE_PETITE, fg=COULEURS["sombre"],
                          bg=COULEURS["panneau"]).pack(anchor="w")
+        # Ses gains REALISES : les trades fermes, ce qui est vraiment
+        # rentre dans le compte (distingue du flottant d'au-dessus).
+        if historique:
+            realise = compte.profit_total_texte({"positions": historique})
+            if realise is not None:
+                couleur = COULEURS["vert"] if realise.startswith("+") \
+                    else COULEURS["rouge"]
+                self.etat_realise.configure(text=f"réalisé {realise}",
+                                            fg=couleur)
+            tk.Label(self.cadre_positions, text="— fermés —",
+                     font=POLICE_PETITE, fg=COULEURS["sombre"],
+                     bg=COULEURS["panneau"]).pack(anchor="w", pady=(4, 0))
+            for trade in historique:
+                self._rangee_historique(trade, noms)
+        else:
+            self.etat_realise.configure(text="")
+
+    def _rangee_historique(self, trade, noms):
+        """Une ligne de trade ferme : vert si gagnant, rouge si perdant.
+        Pas de croix ici : c'est deja de l'histoire."""
+        from voline.bourse import compte
+        rangee = tk.Frame(self.cadre_positions, bg=COULEURS["panneau"])
+        rangee.pack(fill="x")
+        flottant = compte.profit_texte(trade)
+        couleur = COULEURS["sombre"]
+        if flottant is not None:
+            couleur = COULEURS["vert"] if flottant.startswith("+") \
+                else COULEURS["rouge"]
+        tk.Label(rangee, text=compte.ligne_historique(trade, noms),
+                 font=POLICE_PETITE, fg=couleur,
+                 bg=COULEURS["panneau"]).pack(side="left")
 
     def _rangee_position(self, position, noms):
         """Une ligne de position + SA petite croix rouge : vif ferme
@@ -1090,9 +1137,10 @@ class Stella:
                   activebackground=COULEURS["panneau_clair"],
                   activeforeground=COULEURS["rouge"],
                   command=lambda: self.clic_fermer(
-                      position["id"], nom)).pack(side="right")
+                      position["id"], nom,
+                      position["instrument"])).pack(side="right")
 
-    def clic_fermer(self, position_id, nom):
+    def clic_fermer(self, position_id, nom, instrument_id):
         """La croix : vif ferme SA position d'un clic. Comme Achat et
         Vente, c'est SA main — le cerveau ne l'appelle jamais. Toute
         erreur se raconte dans le tchat (jamais un silence)."""
@@ -1113,17 +1161,18 @@ class Stella:
                           f"{position_id}) : parti (ton clic, ta main).",
                           "systeme")
             threading.Thread(target=self._fermer_position_fond,
-                             args=(config, position_id, nom),
+                             args=(config, position_id, nom, instrument_id),
                              daemon=True).start()
         except Exception as erreur:
             self._fermeture_en_cours = False
             self.afficher(f"\u274c La croix a bute : {erreur}", "systeme")
 
-    def _fermer_position_fond(self, config, position_id, nom):
+    def _fermer_position_fond(self, config, position_id, nom,
+                              instrument_id):
         from voline.bourse import compte, ordres
         k = compte.cles_reel(config)
         try:
-            reponse = ordres.fermer_position(k, position_id)
+            reponse = ordres.fermer_position(k, position_id, instrument_id)
         except Exception as erreur:
             self.racine.after(0, self._apres_fermeture,
                               position_id, nom, None, str(erreur))

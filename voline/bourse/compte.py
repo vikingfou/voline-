@@ -162,6 +162,44 @@ def lire_compte(k: dict) -> dict:
             "miroirs": len(miroirs)}
 
 
+def lire_historique(k: dict, limite: int = 10) -> list:
+    """Les trades FERMES recemment (les gains REALISES, ce qui rentre
+    dans le compte, pas le flottant) : GET /api/v1/trading/info/trade/
+    history (le REEL : sans /demo/). Une liste au propre, meme forme
+    que les positions + "sortie" (prix de sortie). Leve une RuntimeError
+    francais si eToro refuse."""
+    texte = etoro._demander("/api/v1/trading/info/trade/history", k,
+                            {"limit": int(limite)})
+    try:
+        brut = json.loads(texte)
+    except ValueError:
+        raise RuntimeError("eToro m'a repondu un historique illisible.")
+    if isinstance(brut, dict):
+        brut = (brut.get("items") or brut.get("trades")
+                or brut.get("positions") or [])
+    propres = []
+    for t in brut:
+        try:
+            propres.append({
+                "id": int(t.get("positionID") or t.get("positionId")
+                          or 0),
+                "instrument": int(t.get("instrumentID")
+                                  or t.get("instrumentId") or 0),
+                "sens": "achat" if t.get("isBuy") else "vente",
+                "entree": float(t.get("openRate") or 0.0),
+                "sortie": (float(t["closeRate"])
+                           if t.get("closeRate") is not None else None),
+                "montant": float(t.get("investedAmount")
+                                 or t.get("amount") or 0.0),
+                "gagne": (float(t["netProfit"])
+                          if t.get("netProfit") is not None else None),
+                "heure": str(t.get("closeDateTime") or ""),
+            })
+        except (TypeError, ValueError):
+            continue   # une ligne etrange ne bloque pas les autres
+    return propres
+
+
 def noms_instruments(identifiants: list, k: dict) -> dict:
     """Traduit des identifiants eToro en jolis noms :
     {28: "NASDAQ 100", ...}. Demande une seule fois, tous ensemble
@@ -257,6 +295,25 @@ def lignes_positions(compte_lu: dict, noms: dict) -> list:
     """Une ligne par position reelle (voir ligne_position)."""
     return [ligne_position(p, noms)
             for p in compte_lu.get("positions", [])]
+
+
+def ligne_historique(trade: dict, noms: dict) -> str:
+    """Un trade ferme en une ligne : « NASDAQ 100 · achat · +12,40 $
+    · 200,00 $ · entree 25 850,30 -> sortie 25 900,10 · 2026-12-22
+    21:30 »."""
+    nom = noms.get(trade["instrument"],
+                   f"instrument {trade['instrument']}")
+    morceaux = [nom, trade["sens"]]
+    flottant = profit_texte(trade)
+    if flottant is not None:
+        morceaux.append(flottant)
+    morceaux.append(_argent(trade["montant"]))
+    morceaux.append(f"entree {_prix(trade['entree'])}"
+                    f" -> sortie {_prix(trade['sortie'])}")
+    if trade.get("heure"):
+        # "2026-12-22T21:30:00Z" -> "2026-12-22 21:30" (assez pour lui)
+        morceaux.append(trade["heure"][:16].replace("T", " "))
+    return " \u00b7 ".join(morceaux)
 
 
 def decrire_compte(compte_lu: dict, noms: dict) -> str:

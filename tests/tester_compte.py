@@ -259,6 +259,65 @@ class TesterProfitsFlottants(unittest.TestCase):
         self.assertIn("En cours (non realise) : +9,30 $", texte)
 
 
+HISTORIQUE_REEL = """[
+  {"positionID": 987600001, "instrumentID": 28, "isBuy": true,
+   "openRate": 25850.3, "closeRate": 25900.1, "investedAmount": 200,
+   "netProfit": 12.4, "closeDateTime": "2026-12-22T23:45:00Z"},
+  {"positionID": 987600002, "instrumentID": 1001, "isBuy": false,
+   "openRate": 255.4, "closeRate": 257.0, "investedAmount": 120,
+   "netProfit": -3.1, "closeDateTime": "2026-12-22T22:50:00Z"}
+]"""
+
+
+class TesterHistorique(unittest.TestCase):
+    """Les gains REALISES : les trades fermes, ce qui est veritablement
+    rentre dans le compte (distingue du flottant)."""
+
+    def test_la_bonne_adresse_est_demandee(self):
+        with mock.patch.object(compte.etoro, "_demander",
+                               return_value=HISTORIQUE_REEL) as demande:
+            compte.lire_historique(K)
+        chemin = demande.call_args[0][0]
+        self.assertIn("/api/v1/trading/info/trade/history", chemin)
+        self.assertNotIn("demo", chemin)
+        self.assertEqual(demande.call_args[0][2]["limit"], 10)
+
+    def test_les_trades_se_lisent_au_propre(self):
+        with _reponse(HISTORIQUE_REEL):
+            historique = compte.lire_historique(K)
+        self.assertEqual(len(historique), 2)
+        premier = historique[0]
+        self.assertEqual(premier["instrument"], 28)
+        self.assertEqual(premier["sens"], "achat")
+        self.assertEqual(premier["sortie"], 25900.1)
+        self.assertEqual(premier["gagne"], 12.4)
+        self.assertEqual(historique[1]["gagne"], -3.1)
+
+    def test_le_total_realise_se_somme(self):
+        # profit_total_texte marche sur l'historique aussi : +12,40 et
+        # -3,10 font +9,30 realise.
+        with _reponse(HISTORIQUE_REEL):
+            historique = compte.lire_historique(K)
+        self.assertEqual(compte.profit_total_texte(
+            {"positions": historique}), "+9,30 $")
+
+    def test_la_ligne_dit_entree_et_sortie(self):
+        with _reponse(HISTORIQUE_REEL):
+            historique = compte.lire_historique(K)
+        with _reponse(NOMS_REEL):
+            noms = compte.noms_instruments([28, 1001], K)
+        ligne = compte.ligne_historique(historique[0], noms)
+        self.assertIn("NASDAQ 100", ligne)
+        self.assertIn("+12,40 $", ligne)
+        self.assertIn("entree 25 850,30 -> sortie 25 900,10", ligne)
+        self.assertIn("2026-12-22 23:45", ligne)
+
+    def test_historique_illisible_se_raconte(self):
+        with _reponse("pas du json"):
+            with self.assertRaises(RuntimeError):
+                compte.lire_historique(K)
+
+
 class TesterAffichage(unittest.TestCase):
     def setUp(self):
         with _reponse(PORTEFEUILLE_REEL):
