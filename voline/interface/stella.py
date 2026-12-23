@@ -475,6 +475,7 @@ class Stella:
         ma position NSDQ100 a 27500 »), traduit en identifiant eToro.
         Rend None s'il n'y a pas de symbole reconnu."""
         import re as _re
+        from voline.bourse import etoro
         for candidat in _re.findall(r"\b[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]+)?\b",
                                     texte or ""):
             identifiant = etoro.chercher_instrument_id(candidat, k)
@@ -490,6 +491,7 @@ class Stella:
         confirmation, une question si l'ordre est flou, ou None si la
         phrase n'en etait pas une. DEMO uniquement : le compte reel de
         vif reste hors de portee, decide avec lui."""
+        from voline.bourse import etoro
         from voline.bourse import protections
         # Le diagnostic : « montre mes positions demo » — elle lit le
         # compte DEMO et raconte ce qu'elle voit, ou POURQUOI elle ne
