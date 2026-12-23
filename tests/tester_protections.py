@@ -40,7 +40,9 @@ class TesterOreille(unittest.TestCase):
         ordre = protections.traduire_ordre_protection(
             "mets le stop a 27500")
         self.assertEqual(ordre["cible"], "stop")
-        self.assertEqual(ordre["valeur"], 27500.0)
+        self.assertEqual(ordre["stop"]["valeur"], 27500.0)
+        self.assertFalse(ordre["stop"]["pourcent"])
+        self.assertIsNone(ordre["profit"])
         self.assertFalse(ordre["suiveur"])
         self.assertFalse(ordre["supprimer"])
 
@@ -49,36 +51,83 @@ class TesterOreille(unittest.TestCase):
                        "objectif a 29000"):
             ordre = protections.traduire_ordre_protection(phrase)
             self.assertEqual(ordre["cible"], "profit", phrase)
-            self.assertEqual(ordre["valeur"], 29000.0)
+            self.assertEqual(ordre["profit"]["valeur"], 29000.0)
 
     def test_les_deux_protections_ensemble(self):
         ordre = protections.traduire_ordre_protection(
             "mets le stop a 27000 et le take profit a 29000")
         self.assertEqual(ordre["cible"], "les deux")
-        self.assertEqual(ordre["valeur"], 27000.0)
+        self.assertEqual(ordre["stop"]["valeur"], 27000.0)
+        self.assertEqual(ordre["profit"]["valeur"], 29000.0)
+
+    def test_chaque_protection_a_sa_propre_valeur(self):
+        # la phrase de vif : pourcentages ET valeurs differentes
+        ordre = protections.traduire_ordre_protection(
+            "modifie mon stop loss a 10% et mon take profit a 2%")
+        self.assertEqual(ordre["cible"], "les deux")
+        self.assertEqual(ordre["stop"]["valeur"], 10.0)
+        self.assertTrue(ordre["stop"]["pourcent"])
+        self.assertEqual(ordre["profit"]["valeur"], 2.0)
+        self.assertTrue(ordre["profit"]["pourcent"])
 
     def test_stop_suiveur(self):
         ordre = protections.traduire_ordre_protection(
             "mets un stop suiveur a 27000")
         self.assertTrue(ordre["suiveur"])
-        self.assertEqual(ordre["valeur"], 27000.0)
+        self.assertEqual(ordre["stop"]["valeur"], 27000.0)
 
     def test_retirer_une_protection(self):
         ordre = protections.traduire_ordre_protection("retire le stop")
         self.assertTrue(ordre["supprimer"])
-        self.assertIsNone(ordre["valeur"])
+        self.assertIsNone(ordre["stop"]["valeur"])
         self.assertEqual(ordre["cible"], "stop")
 
     def test_les_decimales_francaises(self):
         ordre = protections.traduire_ordre_protection(
             "mets le stop a 27 783,5")
-        self.assertEqual(ordre["valeur"], 27783.5)
+        self.assertEqual(ordre["stop"]["valeur"], 27783.5)
 
     def test_les_phrases_qui_ne_sont_pas_des_protections(self):
         for phrase in ("", "salut vif", "mets le rsi a 21",
                        "achete 200 euros", "ferme ta position"):
             self.assertIsNone(
                 protections.traduire_ordre_protection(phrase), phrase)
+
+
+class TesterConversionPourcent(unittest.TestCase):
+    """Un pourcentage se convertit depuis le prix d'entree, dans le
+    bon sens selon le sens de la position."""
+
+    def test_stop_de_10_pourcent_sur_un_achat(self):
+        info = {"valeur": 10.0, "pourcent": True}
+        self.assertAlmostEqual(protections.convertir_protection(
+            info, "achat", 100.0, True), 90.0)
+
+    def test_stop_de_10_pourcent_sur_une_vente(self):
+        info = {"valeur": 10.0, "pourcent": True}
+        self.assertAlmostEqual(protections.convertir_protection(
+            info, "vente", 100.0, True), 110.0)
+
+    def test_objectif_de_2_pourcent_sur_une_vente(self):
+        info = {"valeur": 2.0, "pourcent": True}
+        self.assertAlmostEqual(protections.convertir_protection(
+            info, "vente", 27744.9, False), 27744.9 * 0.98)
+
+    def test_objectif_de_2_pourcent_sur_un_achat(self):
+        info = {"valeur": 2.0, "pourcent": True}
+        self.assertAlmostEqual(protections.convertir_protection(
+            info, "achat", 100.0, False), 102.0)
+
+    def test_un_prix_brut_passe_tel_que(self):
+        info = {"valeur": 28600.0, "pourcent": False}
+        self.assertEqual(protections.convertir_protection(
+            info, "vente", 27744.9, True), 28600.0)
+
+    def test_rien_a_convertir(self):
+        self.assertIsNone(protections.convertir_protection(
+            None, "achat", 100.0, True))
+        self.assertIsNone(protections.convertir_protection(
+            {"valeur": None, "pourcent": False}, "achat", 100.0, True))
 
 
 class TesterLecturePositions(unittest.TestCase):

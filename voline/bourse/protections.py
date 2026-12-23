@@ -199,30 +199,75 @@ def _nombre(texte: str):
                  .replace(",", "."))
 
 
+def _segment(texte: str, cible, autres) -> dict:
+    """La valeur (et « % » ou pas) qui suit une protection dans la
+    phrase, en s'arretant a la protection suivante s'il y en a une.
+    Rend {"valeur": float ou None, "pourcent": bool}."""
+    m = cible.search(texte)
+    if m is None:
+        return {"valeur": None, "pourcent": False}
+    fin = len(texte)
+    for autre in autres:
+        n = autre.search(texte, m.end())
+        if n:
+            fin = min(fin, n.start())
+    segment = texte[m.start():fin]
+    nombre = RE_NOMBRE.search(segment)
+    if nombre is None:
+        return {"valeur": None, "pourcent": False}
+    return {
+        "valeur": _nombre(segment),
+        "pourcent": "%" in nombre.group(0),
+    }
+
+
 def traduire_ordre_protection(texte: str):
     """Comprend « mets le stop a 27500 », « take profit a 29000 »,
-    « stop suiveur », « retire le take profit »... Rend {"cible":
-    "stop"/"profit"/"les deux", "valeur": float ou None, "suiveur":
-    bool, "supprimer": bool} ou None si la phrase n'en est pas une."""
+    « stop suiveur », « retire le take profit », « stop loss a 10 % »...
+    Rend {"cible": "stop"/"profit"/"les deux", "stop": {"valeur",
+    "pourcent"}, "profit": idem, "suiveur": bool, "supprimer": bool}
+    ou None si la phrase n'en est pas une. Chaque protection a SA
+    propre valeur : « stop a 10 % et take profit a 2 % » se lit bien
+    deux fois."""
     if not texte:
         return None
-    stop = bool(RE_STOP.search(texte))
-    profit = bool(RE_PROFIT.search(texte))
-    if not stop and not profit:
+    if not RE_STOP.search(texte) and not RE_PROFIT.search(texte):
         return None
-    if stop and profit:
+    stop = _segment(texte, RE_STOP, [RE_PROFIT])
+    profit = _segment(texte, RE_PROFIT, [RE_STOP])
+    if RE_STOP.search(texte) and RE_PROFIT.search(texte):
         cible = "les deux"
-    elif stop:
+    elif RE_STOP.search(texte):
         cible = "stop"
     else:
         cible = "profit"
     supprimer = bool(RE_SUPPRIMER.search(texte))
+    suiveur = (bool(RE_SUIVEUR.search(texte)) and cible != "profit"
+               and not supprimer)
     return {
         "cible": cible,
-        "valeur": None if supprimer else _nombre(texte),
-        "suiveur": bool(stop and RE_SUIVEUR.search(texte)) and not supprimer,
+        "stop": stop if RE_STOP.search(texte) else None,
+        "profit": profit if RE_PROFIT.search(texte) else None,
+        "suiveur": suiveur,
         "supprimer": supprimer,
     }
+
+
+def convertir_protection(info: dict, sens: str, entree: float,
+                         pour_le_stop: bool):
+    """Transforme une valeur de protection en PRIX concret. Un
+    pourcentage se calcule depuis le prix d'entree : un stop de 10 %
+    sur un ACHAT se place 10 % SOUS l'entree, sur une VENTE 10 %
+    AU-DESSUS — et l'inverse pour un objectif. Un prix brut passe
+    tel quel. Rend None si rien a convertir."""
+    if not info or info.get("valeur") is None:
+        return None
+    valeur = info["valeur"]
+    if not info.get("pourcent"):
+        return valeur
+    part = valeur / 100.0
+    en_dessous = (sens == "achat") == pour_le_stop
+    return entree * (1 - part) if en_dessous else entree * (1 + part)
 
 
 def decrire_positions(positions: list) -> str:

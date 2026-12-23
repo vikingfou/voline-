@@ -534,15 +534,21 @@ class Stella:
                     + protections.decrire_positions(positions))
         cible = ordre["cible"]
         supprimer = ordre["supprimer"]
-        valeur = ordre["valeur"]
-        if not supprimer and valeur is None:
-            quoi = "le stop" if cible == "stop" else (
-                "l'objectif" if cible == "profit" else "la protection")
-            return f"D'accord, mais {quoi} a quel prix ?"
-        stop = valeur if cible in ("stop", "les deux") else None
-        profit = valeur if cible in ("profit", "les deux") else None
-        suiveur = (ordre["suiveur"] if cible in ("stop", "les deux")
-                   else None)
+        info_stop = ordre.get("stop")
+        info_profit = ordre.get("profit")
+        if not supprimer and \
+                (info_stop is None or info_stop["valeur"] is None) and \
+                (info_profit is None or info_profit["valeur"] is None):
+            return ("D'accord, mais a quel prix (ou quel pourcentage "
+                    "de ton entree) ?")
+        # Un pourcentage se convertit depuis le prix d'entree, dans le
+        # bon sens : stop de 10 % sur un achat = 10 % SOUS l'entree,
+        # sur une vente = 10 % AU-DESSUS (et l'inverse pour l'objectif).
+        stop = protections.convertir_protection(
+            info_stop, position["sens"], position["entree"], True)
+        profit = protections.convertir_protection(
+            info_profit, position["sens"], position["entree"], False)
+        suiveur = ordre["suiveur"] if info_stop is not None else None
         try:
             protections.modifier_protections(
                 k, position["id"], stop=stop, profit=profit,
@@ -560,10 +566,18 @@ class Stella:
                     f"(entree a {entree}) sur ton compte DEMO.")
         morceaux = []
         if stop is not None:
-            morceaux.append(f"stop a {stop:g}"
+            detail = ""
+            if info_stop["pourcent"]:
+                detail = f" ({info_stop['valeur']:g} % de ton entree)"
+            morceaux.append(f"stop a {stop:.2f}{detail}"
+                            .replace(".", ",")
                             + (" (suiveur)" if ordre["suiveur"] else ""))
         if profit is not None:
-            morceaux.append(f"objectif a {profit:g}")
+            detail = ""
+            if info_profit["pourcent"]:
+                detail = f" ({info_profit['valeur']:g} % de ton entree)"
+            morceaux.append(f"objectif a {profit:.2f}{detail}"
+                            .replace(".", ","))
         return ("C'est fait : sur ta position DEMO (entree a "
                 f"{entree}), je viens de poser "
                 + " et ".join(morceaux) + ".")
