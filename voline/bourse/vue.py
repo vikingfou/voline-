@@ -219,6 +219,24 @@ def lignes_indicateurs(bougies: list, reglages: dict,
                 f"- Retournement({periode},{lissage}) : %K "
                 f"{k:.0f}, %D {(d or 0):.0f} ({sens})"
                 .replace(".", ","))
+    reglage = reglages.get("voline") or {}
+    if reglage.get("actif"):
+        nom_type = str(reglage.get("type", "impulsion"))
+        periode_voline = int(reglage.get("periode", 5))
+        valeurs = indicateurs.calque_voline(bougies, {
+            "type": nom_type, "periode": periode_voline,
+            "longue": int(reglage.get("longue", 20))})
+        valeur = _dernier(valeurs)
+        if valeur is not None:
+            if nom_type == "croisement":
+                mot = ("signal achat" if valeur > 0
+                       else "signal vente" if valeur < 0
+                       else "aucun signal en ce moment")
+                lignes.append(f"- Voline {nom_type} : {mot}")
+            else:
+                lignes.append(
+                    f"- Voline {nom_type}({periode_voline}) : "
+                    f"{valeur:.2f}".replace(".", ","))
     return lignes
 
 

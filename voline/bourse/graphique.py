@@ -37,14 +37,16 @@ PART_PANNEAUX = 0.35
 HAUTEUR_PANNEAU_MIN = 40
 
 # L'ordre d'empilement des sous-panneaux, du haut vers le bas. Les
-# deux derniers sont les creations maison de VOLINE.
+# trois derniers sont les creations maison de VOLINE ; le tout dernier
+# est l'indicateur PERSO de vif, pris dans son fichier voline.py.
 ORDRE_PANNEAUX = ("rsi", "macd", "stochastique", "volume",
-                  "ivol", "reversal")
+                  "ivol", "reversal", "voline")
 
 TITRES_PANNEAUX = {"rsi": "RSI", "macd": "MACD",
                    "stochastique": "Stochastique", "volume": "Volume",
                    "ivol": "IVOL (indice Voline)",
-                   "reversal": "Retournement (marteaux/pendus)"}
+                   "reversal": "Retournement (marteaux/pendus)",
+                   "voline": "Voline (perso)"}
 
 
 # ---- calculs purs (testables hors ligne) ---------------------------------
@@ -428,6 +430,9 @@ if tk is not None:
             elif nom == "reversal":
                 self._peindre_reversal(donnees, debut_index, centres,
                                        y_debut, y_fin)
+            elif nom == "voline":
+                self._peindre_voline(donnees, debut_index, centres,
+                                     y_debut, y_fin)
 
         def _peindre_ivol(self, valeurs: list, debut_index: int, centres,
                           y_debut: int, y_fin: int):
@@ -453,6 +458,24 @@ if tk is not None:
                                 y_debut, y_fin, self.couleurs["violet"])
             self._peindre_ligne(tranche_d, centres, -100.0, 100.0,
                                 y_debut, y_fin, "#d29922")
+
+        def _peindre_voline(self, valeurs: list, debut_index: int,
+                            centres, y_debut: int, y_fin: int):
+            """L'indicateur PERSO de vif (son fichier voline.py) : la
+            ligne violette se cale toute seule sur les valeurs du panneau
+            visible (des pourcents, des signaux +-1, du 0-100... peu
+            importe : l'echelle s'adapte), avec la ligne du zero en
+            pointille quand la serie passe des deux cotes."""
+            tranche = self._tranche(valeurs, debut_index)
+            mini, maxi = bornes_serie([tranche])
+            if mini <= 0 <= maxi:
+                y_zero = position_y_zone(0.0, mini, maxi, y_debut, y_fin)
+                self.create_line(MARGE_GAUCHE, y_zero,
+                                 (self.winfo_width() or 800) - MARGE_DROITE,
+                                 y_zero, fill=self.couleurs["bordure"],
+                                 dash=(3, 3))
+            self._peindre_ligne(tranche, centres, mini, maxi,
+                                y_debut, y_fin, self.couleurs["violet"])
 
         def _tranche(self, serie: list, debut_index: int) -> list:
             """La partie de la serie alignee sur la fenetre visible."""

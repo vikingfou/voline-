@@ -204,6 +204,19 @@ class TesterVueAvecReglages(unittest.TestCase):
                         "Bollinger(20, 2)", "Stochastique(14,3,3)"):
             self.assertIn(morceau, texte)
 
+    def test_l_indicateur_perso_de_vif_se_raconte_aussi(self):
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages={"voline": {"actif": True,
+                                                 "type": "impulsion",
+                                                 "periode": 5}})
+        self.assertIn("Voline impulsion(5) :", texte)
+        # le croisement parle en signaux, pas en chiffres
+        texte = vue.decrire("NSDQ100", "15m", BOUGIES_LONGUES,
+                            reglages={"voline": {"actif": True,
+                                                 "type": "croisement",
+                                                 "periode": 5}})
+        self.assertIn("Voline croisement :", texte)
+
 
 # 60 bougies : assez pour que tous les indicateurs aient leur
 # historique (le signal du MACD est le plus gourmand).

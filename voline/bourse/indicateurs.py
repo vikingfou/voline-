@@ -48,7 +48,18 @@ REGLAGES_DEFAUTS = {
     # retournement, nourri par les marteaux et les pendus.
     "ivol": {"actif": False},
     "reversal": {"actif": False, "periode": 9, "lissage": 3},
+    # L'indicateur PERSO de vif : celui qui vit dans son fichier a
+    # lui, voline/bourse/voline.py. "type" choisit LA fonction (les
+    # trois exemples du fichier, ou n'importe laquelle des siennes) :
+    # impulsion, croisement ou force.
+    "voline": {"actif": False, "type": "impulsion", "periode": 5,
+               "longue": 20},
 }
+
+# Les noms de fonctions que le reglage "type" du voline accepte :
+# ceux du fichier de vif (voline/bourse/voline.py). Il en ajoutera
+# d'autres un jour : il n'aura qu'a allonger cette liste.
+TYPES_VOLINE = ("impulsion", "croisement", "force")
 
 
 # ---- reglages --------------------------------------------------------------
@@ -289,7 +300,38 @@ def calques(bougies: list, reglages: dict) -> dict:
         panneaux["reversal"] = oscillateur_chandeliers(
             bougies, int(reglage.get("periode", 9)),
             int(reglage.get("lissage", 3)))
+    reglage = reglages.get("voline") or {}
+    if reglage.get("actif"):
+        panneaux["voline"] = calque_voline(bougies, reglage)
     return {"superposes": superposes, "panneaux": panneaux}
+
+
+def calque_voline(bougies: list, reglages: dict) -> list:
+    """L'indicateur PERSO de vif, pris dans SON fichier
+    (voline/bourse/voline.py) et aligne sur les bougies.
+
+    Le reglage "type" nomme la fonction a appeler (impulsion,
+    croisement, force...). Une fonction inconnue retombe sur
+    impulsion ; une fonction qui plante rend une liste de None, car
+    un indicateur qui mord ne doit jamais effacer le graphique."""
+    from voline.bourse import voline as perso
+    n = len(bougies)
+    nom_type = str((reglages or {}).get("type", "impulsion"))
+    if nom_type not in TYPES_VOLINE or not callable(getattr(perso,
+                                                            nom_type, None)):
+        nom_type = "impulsion"
+    fonction = getattr(perso, nom_type)
+    periode = int((reglages or {}).get("periode", 5))
+    try:
+        if nom_type == "croisement":
+            return fonction(bougies, courte=periode,
+                            longue=int((reglages or {}).get("longue", 20)))
+        try:
+            return fonction(bougies, periode=periode)
+        except TypeError:
+            return fonction(bougies)   # les siens sans parametre
+    except Exception:
+        return [None] * n
 
 
 # ---- les creations maison de VOLINE ----------------------------------------
@@ -506,6 +548,11 @@ NOMS_INDICATEURS = {
     "reversal": "reversal", "retournement": "reversal",
     "oscillateur": "reversal", "chandeliers": "reversal",
     "marteau": "reversal",
+    # L'indicateur perso de vif : on peut l'appeler par son fichier,
+    # ou par le nom de l'une de ses fonctions.
+    "voline": "voline", "perso": "voline", "impulsion": "voline",
+    "croisement": "voline", "force": "voline",
+    "accelerateur": "voline",
 }
 
 # Le nom du parametre par defaut quand vif donne juste un nombre
@@ -513,7 +560,8 @@ NOMS_INDICATEURS = {
 PARAMETRE_DEFAUT = {"mm": "periode", "bollinger": "periode",
                     "rsi": "periode", "macd": "rapide",
                     "stochastique": "periode", "volume": None,
-                    "reversal": "periode", "ivol": None}
+                    "reversal": "periode", "ivol": None,
+                    "voline": "periode"}
 
 PARAMETRES_PAR_INDICATEUR = {
     "mm": {"periode"},
@@ -522,6 +570,7 @@ PARAMETRES_PAR_INDICATEUR = {
     "macd": {"rapide", "lente", "signal"},
     "stochastique": {"periode", "lissage", "lissage_k", "lissage_d"},
     "volume": set(),
+    "voline": {"periode", "longue"},
 }
 
 # Les noms dont le parametre par defaut a un autre nom parlant : chez
@@ -542,6 +591,12 @@ def traduire_ordre_indicateur(texte: str):
     """
     mots = [mot.strip(",.?!:;'«»").lower() for mot in (texte or "").split()]
     mots = [mot for mot in mots if mot]
+    # L'apostrophe du milieu (« l'impulsion », « l'rsi ») : on eclate
+    # les mots pour retrouver l'indicateur cache dedans.
+    eclatees = []
+    for mot in mots:
+        eclatees.extend(mot.split("'"))
+    mots = [mot for mot in eclatees if mot]
     if not mots:
         return None
 
@@ -567,6 +622,16 @@ def traduire_ordre_indicateur(texte: str):
     if nom is None:
         return None
 
+    # L'indicateur perso de vif : « met l'impulsion a 10 » ou « active
+    # la force » disent AUSSI quelle fonction brancher dans son fichier
+    # voline.py. Le nom cite l'emporte sur le type actuel.
+    type_voulu = None
+    if nom == "voline":
+        for mot in mots:
+            if mot in TYPES_VOLINE:
+                type_voulu = mot
+                break
+
     # Un nom de parametre precis (« le macd lente a 30 ») ?
     parametre = None
     for i, mot in enumerate(mots):
@@ -589,14 +654,15 @@ def traduire_ordre_indicateur(texte: str):
             nombre = float(mot.replace(",", "."))
             break
 
+    extra = {"type": type_voulu} if type_voulu else {}
     if verbe[0] == "activer":
         if nombre is not None:
             # « active la mm a 50 » : on fait les deux.
             parametre = parametre or PARAMETRE_DEFAUT[nom]
             return {"nom": nom, "parametre": parametre,
-                    "valeur": nombre, "activer": True}
+                    "valeur": nombre, "activer": True, **extra}
         return {"nom": nom, "parametre": "actif",
-                "valeur": verbe[1], "activer": None}
+                "valeur": verbe[1], "activer": None, **extra}
 
     # Verbe « regler » : il faut un nombre ET un parametre existant
     # (le volume n'a rien a regler : on ne repond rien).
@@ -607,7 +673,7 @@ def traduire_ordre_indicateur(texte: str):
         if parametre is None:
             return None
     return {"nom": nom, "parametre": parametre, "valeur": nombre,
-            "activer": True}
+            "activer": True, **extra}
 
 
 def _est_nombre(mot: str) -> bool:

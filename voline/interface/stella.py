@@ -55,7 +55,8 @@ DELAI_MAJ_MS = 30_000            # le graphique se rafraichit tout seul,
 LIBELLES_INDICATEURS = {"mm": "MM", "bollinger": "Bollinger",
                         "volume": "Volume", "rsi": "RSI",
                         "macd": "MACD", "stochastique": "Stoch",
-                        "ivol": "IVOL", "reversal": "Retournem."}
+                        "ivol": "IVOL", "reversal": "Retournem.",
+                        "voline": "Voline"}
 PARAMS_INDICATEURS = {
     "mm": ("periode",),
     "bollinger": ("periode", "ecarts"),
@@ -65,10 +66,14 @@ PARAMS_INDICATEURS = {
     "stochastique": ("periode", "lissage_k", "lissage_d"),
     "ivol": (),
     "reversal": ("periode", "lissage"),
+    # Le perso de vif : "type" choisit la fonction de son fichier
+    # voline.py (impulsion, croisement, force), "periode" sa fenetre.
+    "voline": ("type", "periode"),
 }
 PETITS_NOMS_PARAMS = {"lissage_k": "K", "lissage_d": "D",
                       "periode": "per", "ecarts": "ec", "rapide": "rap",
-                      "lente": "lent", "signal": "sig", "lissage": "lis"}
+                      "lente": "lent", "signal": "sig", "lissage": "lis",
+                      "type": "type"}
 
 
 class Stella:
@@ -437,6 +442,12 @@ class Stella:
         for parametre, entree in self.entrees_indicateurs.get(nom,
                                                               {}).items():
             texte = entree.get().strip().replace(",", ".")
+            if parametre == "type":
+                # Le champ du voline perso contient un NOM de fonction
+                # (impulsion, croisement, force), pas un nombre.
+                if texte in indicateurs.TYPES_VOLINE:
+                    reglage[parametre] = texte
+                continue
             try:
                 valeur = float(texte)
             except ValueError:
@@ -517,6 +528,9 @@ class Stella:
         if nom == "reversal":
             return (f"Retournement({reglage.get('periode', 9)}, "
                     f"{reglage.get('lissage', 3)})")
+        if nom == "voline":
+            return (f"Voline {reglage.get('type', 'impulsion')}"
+                    f"({reglage.get('periode', 5)})")
         return LIBELLES_INDICATEURS.get(nom, nom)
 
     def regler_indicateur(self, texte: str):
@@ -534,12 +548,19 @@ class Stella:
         activer = ordre.get("activer")
         parametre = ordre["parametre"]
         valeur = ordre["valeur"]
-        if valeur is not None and valeur <= 0 and parametre != "actif":
+        # « met l'impulsion a 10 » ou « active la force » : le nom cite
+        # emporte aussi la fonction a brancher dans son fichier.
+        if ordre.get("type"):
+            reglage["type"] = ordre["type"]
+        if (isinstance(valeur, (int, float)) and valeur is not None
+                and valeur <= 0 and parametre != "actif"):
             return (f"Un {parametre} de {valeur:g} ne veut rien dire : "
                     "donne-moi un nombre positif.")
         if activer is not None:
             reglage["actif"] = activer
-        if parametre != "actif":
+        if parametre == "type":
+            reglage[parametre] = valeur   # un nom de fonction, pas un nombre
+        elif parametre != "actif":
             reglage[parametre] = int(valeur) if float(valeur).is_integer() \
                 else valeur
         self._marquer_indicateurs()

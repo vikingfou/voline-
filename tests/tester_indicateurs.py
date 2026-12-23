@@ -451,5 +451,93 @@ class TesterChandeliersMaison(unittest.TestCase):
         self.assertNotIn("reversal", calques["panneaux"])
 
 
+class TesterVolinePerso(unittest.TestCase):
+    """L'indicateur PERSO de vif, pris dans SON fichier
+    voline/bourse/voline.py et branche sur le graphique."""
+
+    BOUGIES = bougies_de_fermetures(MONTANTE)
+
+    def test_le_calque_impulsion_coincide_avec_le_fichier_de_vif(self):
+        from voline.bourse import voline as perso
+        calque = indicateurs.calque_voline(self.BOUGIES,
+                                           {"type": "impulsion",
+                                            "periode": 5})
+        self.assertEqual(calque, perso.impulsion(self.BOUGIES, periode=5))
+
+    def test_le_calque_croisement_passe_courte_et_longue(self):
+        from voline.bourse import voline as perso
+        calque = indicateurs.calque_voline(
+            self.BOUGIES, {"type": "croisement", "periode": 5,
+                           "longue": 10})
+        self.assertEqual(calque,
+                         perso.croisement(self.BOUGIES, courte=5, longue=10))
+
+    def test_un_type_inconnu_retombe_sur_l_impulsion(self):
+        calque = indicateurs.calque_voline(self.BOUGIES,
+                                           {"type": "nimporte",
+                                            "periode": 5})
+        self.assertEqual(
+            calque, indicateurs.calque_voline(
+                self.BOUGIES, {"type": "impulsion", "periode": 5}))
+
+    def test_rien_ne_plante_jamais_meme_sur_des_bougies_etranges(self):
+        self.assertEqual(indicateurs.calque_voline([], {"actif": True}), [])
+        # des bougies sans fermeture : aucune exception, la force ne
+        # voit aucun mouvement -> equilibre parfait (50), comme un
+        # marche fige
+        bizarres = [{"ouverture": 1, "haut": 2, "bas": 0.5}, None] * 10
+        resultat = indicateurs.calque_voline(bizarres, {"type": "force",
+                                                        "periode": 3})
+        self.assertEqual(len(resultat), 20)
+        self.assertTrue(all(v in (None, 50.0) for v in resultat))
+
+    def test_le_calque_voline_arrive_au_graphique_quand_actif(self):
+        calques = indicateurs.calques(
+            self.BOUGIES, {"voline": {"actif": True,
+                                      "type": "impulsion",
+                                      "periode": 5}})
+        self.assertIn("voline", calques["panneaux"])
+        self.assertEqual(len(calques["panneaux"]["voline"]),
+                         len(self.BOUGIES))
+        calques = indicateurs.calques(
+            self.BOUGIES, {"voline": {"actif": False}})
+        self.assertNotIn("voline", calques["panneaux"])
+
+    def test_le_reglage_voline_vit_avec_les_autres(self):
+        reglages = indicateurs.completer_reglages(
+            {"voline": {"actif": True, "type": "force", "periode": 9}})
+        self.assertEqual(reglages["voline"],
+                         {"actif": True, "type": "force",
+                          "periode": 9, "longue": 20})
+
+    def test_met_l_impulsion_a_10_branche_le_type_et_la_periode(self):
+        ordre = indicateurs.traduire_ordre_indicateur(
+            "met l'impulsion a 10")
+        self.assertEqual(ordre["nom"], "voline")
+        self.assertEqual(ordre["parametre"], "periode")
+        self.assertEqual(ordre["valeur"], 10.0)
+        self.assertEqual(ordre["type"], "impulsion")
+
+    def test_active_la_force_branche_le_type_force(self):
+        ordre = indicateurs.traduire_ordre_indicateur("active la force")
+        self.assertEqual(ordre["nom"], "voline")
+        self.assertEqual(ordre["valeur"], True)
+        self.assertEqual(ordre["type"], "force")
+
+    def test_met_le_voline_a_12_ne_change_pas_le_type(self):
+        ordre = indicateurs.traduire_ordre_indicateur("met le voline a 12")
+        self.assertEqual(ordre["nom"], "voline")
+        self.assertEqual(ordre["parametre"], "periode")
+        self.assertEqual(ordre["valeur"], 12.0)
+        self.assertNotIn("type", ordre)
+
+    def test_met_le_voline_longue_a_50(self):
+        ordre = indicateurs.traduire_ordre_indicateur(
+            "met le voline longue a 50")
+        self.assertEqual(ordre["nom"], "voline")
+        self.assertEqual(ordre["parametre"], "longue")
+        self.assertEqual(ordre["valeur"], 50.0)
+
+
 if __name__ == "__main__":
     unittest.main()
