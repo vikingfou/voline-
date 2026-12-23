@@ -1010,6 +1010,15 @@ class Stella:
         accident. Tourne dans un fil : jamais geler la fenetre."""
         if self._ordre_en_cours:
             return
+        try:
+            self._lancer_ordre(achat)
+        except Exception as erreur:
+            # JAMAIS de clic silencieux : si le bouton bute, le tchat
+            # le dit (tkinter avale sinon les erreurs sans un mot).
+            self._ordre_en_cours = False
+            self.afficher(f"\u274c Le bouton a bute : {erreur}", "systeme")
+
+    def _lancer_ordre(self, achat: bool):
         from voline.bourse import compte, ordres
         montant = self._montant_un_clic()
         if montant is None:
@@ -1071,6 +1080,9 @@ class Stella:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
         self.afficher(coeur + " Je le vois dans ton panneau compte "
                       "dans quelques secondes.", "systeme")
+        # Et le panneau compte se rafraichit tout seul : le trade
+        # apparait sous ses yeux sans attendre un clic.
+        self.charger_compte()
 
     # ---- sa vie de gerante (trades papier autonomes) --------------------------
 
