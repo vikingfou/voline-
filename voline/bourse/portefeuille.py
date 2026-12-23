@@ -23,23 +23,6 @@ FRAIS = 0.002
 # seule, mais JAMAIS plus de la moitie de sa fortune en une position).
 PLAFOND_POSITION = 0.5
 MONTANT_MIN = 10.0
-# La regle 50/30/20 de vif : a chaque GAIN ferme, la moitie reste dans
-# sa caisse de trading (reinvestissable), 30 % vont dans sa poche ETF
-# (attendre le bon moment pour placer) et 20 % dans sa poche carte
-# (de l'argent depensable, HORS de portee des trades). Les pertes ne
-# touchent jamais les poches.
-REPARTITION = {"trading": 0.5, "etf": 0.3, "carte": 0.2}
-
-
-def repartir_gain(gain: float, repartition=None) -> dict:
-    """Decoupe un gain ferme selon la regle 50/30/20 et rend les
-    montants par poche ({"trading", "etf", "carte"}). Un gain nul
-    ou negatif ne se decoupe pas : tout est nul."""
-    repartition = repartition or REPARTITION
-    if gain is None or gain <= 0:
-        return {poche: 0.0 for poche in ("trading", "etf", "carte")}
-    return {poche: round(gain * part, 2)
-            for poche, part in repartition.items()}
 
 
 def plafond_montant(valeur_totale: float) -> float:
@@ -95,7 +78,6 @@ class Portefeuille:
         self.positions = []                # les positions ouvertes
         self.historique = []               # les trades fermes
         self.recharges = []                # les coups de pouce de vif
-        self.poches = {"etf": 0.0, "carte": 0.0}   # la regle 50/30/20
         self._charger()
 
     # ---- persistence -------------------------------------------------------
@@ -108,9 +90,6 @@ class Portefeuille:
             self.positions = list(etat.get("positions", []))
             self.historique = list(etat.get("historique", []))
             self.recharges = list(etat.get("recharges", []))
-            poches = etat.get("poches") or {}
-            self.poches = {"etf": float(poches.get("etf", 0.0)),
-                           "carte": float(poches.get("carte", 0.0))}
         except (OSError, ValueError):
             pass   # premier lancement ou fichier abime : elle repart saine
 
@@ -121,8 +100,7 @@ class Portefeuille:
                 json.dump({"capital": self.capital,
                            "positions": self.positions,
                            "historique": self.historique[-200:],
-                           "recharges": self.recharges,
-                           "poches": self.poches},
+                           "recharges": self.recharges},
                           fichier, ensure_ascii=False, indent=2)
         except OSError:
             pass   # jamais fatale : elle continue avec son etat en memoire
@@ -132,8 +110,7 @@ class Portefeuille:
     def valeur_totale(self, prix=None) -> float:
         """Sa fortune : le cash + la valeur des positions au prix
         actuel (ou au prix d'entree si pas de prix donne)."""
-        total = self.capital + self.poches.get("etf", 0.0) \
-            + self.poches.get("carte", 0.0)
+        total = self.capital
         for position in self.positions:
             prix_actuel = prix if prix else position["prix_entree"]
             total += position["quantite"] * prix_actuel
@@ -182,15 +159,6 @@ class Portefeuille:
         net = valeur - frais
         profit = net - position["montant"]
         self.capital += net
-        # La regle 50/30/20 : les poches ETF et carte se servent dans
-        # le cash, seule la part trading reste investissable.
-        parts = repartir_gain(profit)
-        moisson = parts["etf"] + parts["carte"]
-        self.capital -= moisson
-        self.poches["etf"] = round(self.poches.get("etf", 0.0)
-                                   + parts["etf"], 2)
-        self.poches["carte"] = round(self.poches.get("carte", 0.0)
-                                     + parts["carte"], 2)
         self.historique.append({
             "symbole": position["symbole"],
             "montant": position["montant"],
@@ -201,76 +169,22 @@ class Portefeuille:
             "heure_sortie": heure})
         self._sauver()
         signe = "gagne" if profit >= 0 else "perds"
-        message = (f"J'ai ferme ma position sur {position['symbole']} : "
-                   f"je {signe} {_argent(abs(profit))}.")
-        if parts["etf"] or parts["carte"]:
-            message += (f" Je mets {_argent(parts['etf'])} de cote pour "
-                        f"mon ETF et {_argent(parts['carte'])} sur ma "
-                        "poche carte.")
-        return message, profit
+        return (f"J'ai ferme ma position sur {position['symbole']} : "
+                f"je {signe} {_argent(abs(profit))}."), profit
 
     def fermer_tout(self, prix: float, heure: str = "") -> tuple:
-        """Elle sort de toutes ses positions de trading (une par
-        une). Ses positions ETF, c'est son epargne longue : elles
-        survivent a un « vends tout », seule une fermeture explicite
-        (position par position) peut y toucher."""
+        """Elle sort de toutes ses positions (une par une)."""
         profit_total = 0.0
         confirmations = []
-        while any(not p.get("etf") for p in self.positions):
-            index = next(i for i, p in enumerate(self.positions)
-                         if not p.get("etf"))
-            confirmation, profit = self.fermer(index, prix, heure)
+        while self.positions:
+            confirmation, profit = self.fermer(0, prix, heure)
             if confirmation is None:
                 break
             confirmations.append(confirmation)
             profit_total += profit or 0.0
         if not confirmations:
             return None, 0.0
-        if any(p.get("etf") for p in self.positions):
-            confirmations.append("(je garde mon ETF, c'est mon epargne "
-                                 "longue)")
         return (" ".join(confirmations), profit_total)
-
-    def investir_etf(self, symbole: str, prix: float,
-                     heure: str = "") -> tuple:
-        """Elle place sa poche ETF dans un ETF choisi par vif : le
-        montant est TOUTE la poche (si elle depasse le minimum). Ce
-        n'est pas un trade de speculation : c'est son epargne longue.
-        Rend (confirmation, None) ou (None, raison du refus)."""
-        montant = round(self.poches.get("etf", 0.0), 2)
-        if montant < MONTANT_MIN:
-            return None, ("Sa poche ETF est encore vide (ou trop petite) : "
-                          "elle se remplit a chaque gain ferme.")
-        if prix is None or prix <= 0:
-            return None, "Je ne connais pas le prix de cet ETF, j'attendrais."
-        frais = montant * FRAIS
-        quantite = (montant - frais) / prix
-        self.poches["etf"] = 0.0
-        self.positions.append({
-            "symbole": symbole, "montant": montant,
-            "prix_entree": prix, "quantite": quantite, "heure": heure,
-            "etf": True})
-        self._sauver()
-        return (f"J'ai place {_argent(montant)} de ma poche ETF dans "
-                f"{symbole} a {prix:g}. C'est mon epargne longue, "
-                "je n'y touche plus."), None
-
-    def depenser_carte(self, montant: float, libelle: str = "") -> tuple:
-        """Elle depense sa poche carte (simule la carte eToro de vif :)
-        l'argent sort du portefeuille, il est VRAIMENT parti. Rend
-        (message, reste) ou (None, raison du refus)."""
-        montant = round(float(montant or 0.0), 2)
-        if montant <= 0:
-            return None, "il faut un montant a depenser"
-        if montant > self.poches.get("carte", 0.0) + 0.005:
-            return None, (f"Sa poche carte ne contient que "
-                          f"{_argent(self.poches.get('carte', 0.0))}.")
-        self.poches["carte"] = round(self.poches["carte"] - montant, 2)
-        self._sauver()
-        detail = f" pour {libelle}" if libelle else ""
-        return (f"Elle a depense {_argent(montant)}{detail} avec sa carte "
-                f": il lui reste {_argent(self.poches['carte'])} dessus."), \
-            self.poches["carte"]
 
     def recapitaliser(self) -> tuple:
         """vif lui redonne de l'argent : on complete jusqu'a son
@@ -313,12 +227,6 @@ class Portefeuille:
                     f"{fr(variation * 100, '+.1f')} %.")
         else:
             lignes.append("- aucune position ouverte.")
-        if self.poches.get("etf") or self.poches.get("carte"):
-            lignes.append(f"- ta regle 50/30/20 m'a donne une poche ETF de "
-                          f"{fr(self.poches.get('etf', 0.0))} euros (a "
-                          "placer quand tu me dis ou) et une poche carte de "
-                          f"{fr(self.poches.get('carte', 0.0))} euros (hors "
-                          "de portee de mes trades).")
         gagnes = sum(t["profit"] for t in self.historique)
         lignes.append(f"- trades fermes : {len(self.historique)}, "
                       f"resultat cumule {fr(gagnes, '+.2f')} euros.")

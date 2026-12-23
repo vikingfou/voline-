@@ -692,12 +692,6 @@ class Stella:
         gagnes_fermes = sum(t["profit"] for t in self.portefeuille.historique)
         texte += (f"  \u00b7  trades fermes : {gagnes_fermes:+,.2f} \u20ac"
                   .replace(",", " ").replace(".", ","))
-        poche_etf = self.portefeuille.poches.get("etf", 0.0)
-        poche_carte = self.portefeuille.poches.get("carte", 0.0)
-        if poche_etf or poche_carte:
-            texte += (f"  \u00b7  poche ETF {poche_etf:,.2f} \u20ac  \u00b7  "
-                      f"poche carte {poche_carte:,.2f} \u20ac"
-                      .replace(",", " ").replace(".", ","))
         self.etat_positions.configure(text=texte)
         self._rafraichir_liste_trades()
 
@@ -713,8 +707,7 @@ class Stella:
             variation = (prix - position["prix_entree"]) \
                 / position["prix_entree"] * 100.0 if prix else 0.0
             couleur = COULEURS["vert"] if variation >= 0 else COULEURS["rouge"]
-            marque = "\u25c6 ETF " if position.get("etf") else "\u25cf "
-            liste.insert("end", f"{marque}{position['symbole']}  "
+            liste.insert("end", f"\u25cf {position['symbole']}  "
                                 f"{position['montant']:,.2f} \u20ac ".replace(",", " ")
                                 .replace(".", ",")
                                 + f"({variation:+.1f} %)")
