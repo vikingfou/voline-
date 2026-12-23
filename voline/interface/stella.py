@@ -199,6 +199,37 @@ class Stella:
             command=self.basculer_volet)
         self.bouton_volet.pack(side="left", padx=(6, 0))
 
+        # ---- le one-clic trading de vif (SA main, pas celle de
+        # VOLINE) : montant + Achat + Vente, sur son compte REEL.
+        # Rien de tout ca n'est branche au cerveau : elle ne clique
+        # jamais toute seule, c'est grave dans voline/bourse/ordres.py.
+        self._ordre_en_cours = False
+        tk.Label(barre, text="  montant $", font=POLICE_PETITE,
+                 fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="right")
+        self.champ_montant = tk.Entry(
+            barre, width=6, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+            font=POLICE_PETITE, insertbackground=COULEURS["texte"],
+            relief="flat", highlightthickness=1,
+            highlightbackground=COULEURS["bordure"], justify="right")
+        self.champ_montant.insert(0, str(
+            self._config_graphique().get("montant_un_clic", 50)))
+        self.champ_montant.pack(side="right", padx=(6, 4))
+        tk.Button(barre, text="Vente", relief="flat", cursor="hand2",
+                  font=POLICE_PETITE, padx=8,
+                  bg=COULEURS["rouge"], fg="white",
+                  activebackground=COULEURS["rouge"],
+                  activeforeground="white",
+                  command=lambda: self.clic_trader(False)
+                  ).pack(side="right", padx=(6, 0))
+        tk.Button(barre, text="Achat", relief="flat", cursor="hand2",
+                  font=POLICE_PETITE, padx=8,
+                  bg=COULEURS["vert"], fg="white",
+                  activebackground=COULEURS["vert"],
+                  activeforeground="white",
+                  command=lambda: self.clic_trader(True)
+                  ).pack(side="right", padx=(0, 0))
+
         # Le canevas peint par notre peintre fait main. Il se navigue
         # a la molette (zoom) et au clic-glisser (defilement), comme
         # chez eToro.
@@ -955,6 +986,91 @@ class Stella:
             if compte_lu.get("miroirs"):
                 self.liste_compte.insert(
                     "end", f"(+ {compte_lu['miroirs']} copie(s) de trading)")
+
+    # ---- le one-clic trading de vif (SA main) ------------------------------
+
+    def _montant_un_clic(self):
+        """Le montant tape par vif ("50" ou "50,5") en float, ou None
+        avec un message visible si c'est du n'importe quoi."""
+        brut = self.champ_montant.get().strip().replace(",", ".")
+        try:
+            montant = float(brut)
+        except ValueError:
+            self.etat_graphique.configure(text="montant invalide")
+            return None
+        if montant <= 0:
+            self.etat_graphique.configure(text="montant invalide")
+            return None
+        return montant
+
+    def clic_trader(self, achat: bool):
+        """LE clic de vif sur Achat / Vente : un ordre REEL part tout
+        de suite (son choix : vrai un-clic, zero confirmation). Anti
+        double-clic inclus : un ordre a la fois, jamais deux par
+        accident. Tourne dans un fil : jamais geler la fenetre."""
+        if self._ordre_en_cours:
+            return
+        from voline.bourse import compte, ordres
+        montant = self._montant_un_clic()
+        if montant is None:
+            return
+        config = self._config_graphique()
+        if not compte.est_configure(config):
+            self.afficher("Pour trader en un clic, il me faut ta cle "
+                          "Reel (Lecture + Ecriture) dans config.json : "
+                          "etoro_api_key_reel et etoro_user_key_reel.",
+                          "systeme")
+            return
+        symbole = self.champ_symbole.get().strip().upper() or SYMBOLE_DEFAUT
+        self._ordre_en_cours = True
+        sens = "ACHAT" if achat else "VENTE"
+        self.etat_graphique.configure(
+            text=f"ordre {sens} {montant:g} $ en cours...")
+        threading.Thread(target=self._envoyer_ordre,
+                         args=(config, symbole, montant, achat),
+                         daemon=True).start()
+
+    def _envoyer_ordre(self, config, symbole, montant, achat):
+        from voline.bourse import compte, etoro, ordres
+        k = compte.cles_reel(config)
+        try:
+            identifiant = self._identifiant_flux(symbole)
+            if identifiant is None:
+                raise RuntimeError(
+                    f"Je ne trouve pas le symbole {symbole} chez eToro : "
+                    "verifie son orthographe (ex. NSDQ100, BTC, AAPL).")
+            reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat)
+        except Exception as erreur:
+            self.racine.after(0, self._apres_ordre, symbole, montant,
+                              achat, None, str(erreur))
+            return
+        self.racine.after(0, self._apres_ordre, symbole, montant,
+                          achat, reponse, None)
+
+    def _apres_ordre(self, symbole, montant, achat, reponse, erreur):
+        """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
+        tchat (ordre parti, prix, erreur), jamais un silence."""
+        self._ordre_en_cours = False
+        sens = "Achat" if achat else "Vente"
+        if erreur:
+            self.etat_graphique.configure(text="echec ordre")
+            self.afficher(f"\u274c {sens} non passe : {erreur}", "systeme")
+            return
+        # Le montant est retenu d'une session a l'autre (son habitude).
+        from voline import configuration
+        configuration.enregistrer_valeurs({"montant_un_clic": montant})
+        self.etat_graphique.configure(
+            text=f"{sens} {montant:g} $ envoy\u00e9")
+        identifiant_ordre = ""
+        if isinstance(reponse, dict):
+            identifiant_ordre = str(reponse.get("orderId")
+                                    or reponse.get("OrderID") or "")
+        coeur = (f"\U0001f7e2 {sens} R\u00c9EL pass\u00e9 : {montant:g} $ "
+                 f"de {symbole} (ton clic, ta main).")
+        if identifiant_ordre:
+            coeur += f" Ordre n\u00b0 {identifiant_ordre}."
+        self.afficher(coeur + " Je le vois dans ton panneau compte "
+                      "dans quelques secondes.", "systeme")
 
     # ---- sa vie de gerante (trades papier autonomes) --------------------------
 
