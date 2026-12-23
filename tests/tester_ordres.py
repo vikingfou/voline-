@@ -128,7 +128,7 @@ class TesterEnvoiOrdre(unittest.TestCase):
 
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
-            ordres.ouvrir_ordre(K, 28, 50.0, achat=False)
+            ordres.ouvrir_ordre(K, 28, 50.0, achat=False, prix=25000.0)
         self.assertEqual(capture["corps"]["transaction"], "sell")
 
     def test_le_montant_du_clavier_est_accepte(self):
