@@ -1059,6 +1059,7 @@ class Stella:
     def _apres_ordre(self, symbole, montant, achat, reponse, erreur):
         """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
         tchat (ordre parti, prix, erreur), jamais un silence."""
+        import json
         self._ordre_en_cours = False
         sens = "Achat" if achat else "Vente"
         if erreur:
@@ -1071,15 +1072,36 @@ class Stella:
         self.etat_graphique.configure(
             text=f"{sens} {montant:g} $ envoy\u00e9")
         identifiant_ordre = ""
+        statut = ""
         if isinstance(reponse, dict):
             identifiant_ordre = str(reponse.get("orderId")
                                     or reponse.get("OrderID") or "")
+            statut = str(reponse.get("orderStatus")
+                         or reponse.get("OrderStatus") or "")
+        # eToro peut ACCEPTER la demande mais REJETER l'ordre dans sa
+        # reponse (ordreStatus "Rejected"...) : on n'annonce plus
+        # « passe » sans avoir LUI la reponse de sa propre bouche.
+        if statut and "reject" in statut.lower():
+            extrait = json.dumps(reponse, ensure_ascii=False)[:300]
+            self.etat_graphique.configure(text="ordre refuse")
+            self.afficher(
+                f"\u274c {sens} de {montant:g} $ REFUSE par eToro. "
+                f"Sa reponse : {extrait}", "systeme")
+            return
         coeur = (f"\U0001f7e2 {sens} R\u00c9EL pass\u00e9 : {montant:g} $ "
                  f"de {symbole} (ton clic, ta main).")
         if identifiant_ordre:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
-        self.afficher(coeur + " Je le vois dans ton panneau compte "
-                      "dans quelques secondes.", "systeme")
+        if statut:
+            coeur += f" Statut eToro : {statut}."
+        # La reponse brute (courte) se voit TOUJOURS : plus jamais un
+        # « ca a marche » pris sur le foi d'un silence.
+        try:
+            extrait = json.dumps(reponse, ensure_ascii=False)[:300]
+        except (TypeError, ValueError):
+            extrait = str(reponse)[:300]
+        self.afficher(coeur + f"\n\u00b7 reponse eToro : {extrait}",
+                      "systeme")
         # Et le panneau compte se rafraichit tout seul : le trade
         # apparait sous ses yeux sans attendre un clic.
         self.charger_compte()
