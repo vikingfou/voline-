@@ -889,18 +889,36 @@ class Stella:
         from voline.bourse import compte
         config = self._config_graphique()
         if not compte.est_configure(config):
-            self._afficher_compte(None,
-                "Pour voir ton compte r\u00e9el ici, cr\u00e9e une cl\u00e9 eToro "
-                "environnement \u00ab R\u00e9el \u00bb (Lecture seule suffit) dans "
-                "Settings > Trading > API Key Management, puis range-la "
-                "dans config.json : etoro_api_key_reel et "
-                "etoro_user_key_reel. Une cl\u00e9 = un seul environnement : "
-                "garde ta cl\u00e9 d\u00e9mo pour les protections.")
+            self._afficher_compte(None, self._consigne_cles_reel())
             return
         self._chargement_compte = True
         self.etat_compte.configure(text="chargement...")
         threading.Thread(target=self._telecharger_compte,
                          daemon=True).start()
+
+    def _consigne_cles_reel(self):
+        """Le message quand la cle Reel ne se fait pas voir — mais
+        PRECIS : dit quel config.json a ete lu, s'il se lit, et quelles
+        cles eToro il contient vraiment. Fini le flou."""
+        import json
+        from voline import configuration
+        from voline.bourse import compte
+        chemin = configuration.resoudre_chemin("config.json")
+        if not os.path.isfile(chemin):
+            return compte.diagnostic_config(chemin, contenu=None)
+        try:
+            with open(chemin, "r", encoding="utf-8") as fichier:
+                lu = json.load(fichier)
+        except ValueError as erreur:
+            return compte.diagnostic_config(chemin,
+                                            erreur=f"JSON casse ({erreur})")
+        except OSError as erreur:
+            return compte.diagnostic_config(chemin, erreur=str(erreur))
+        if not isinstance(lu, dict):
+            return compte.diagnostic_config(
+                chemin, erreur="le fichier ne contient pas un objet JSON "
+                               "en accolades")
+        return compte.diagnostic_config(chemin, contenu=lu)
 
     def _telecharger_compte(self):
         from voline.bourse import compte

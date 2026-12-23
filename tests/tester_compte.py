@@ -132,6 +132,53 @@ class TesterNomsInstruments(unittest.TestCase):
             self.assertEqual(compte.noms_instruments([28], K), {})
 
 
+class TesterDiagnosticConfig(unittest.TestCase):
+    """Quand la cle Reel ne se fait pas voir, le message du panneau
+    dit CE QUE le programme a vraiment lu — plus jamais le flou."""
+
+    SUITE = "Rafra\u00eechir"
+
+    def test_config_introuvable_dit_le_chemin(self):
+        texte = compte.diagnostic_config("C:\\voline\\config.json",
+                                         contenu=None)
+        self.assertIn("Je ne trouve pas config.json", texte)
+        self.assertIn("C:\\voline\\config.json", texte)
+        self.assertIn(self.SUITE, texte)
+
+    def test_json_casse_est_dit_clairement(self):
+        texte = compte.diagnostic_config("config.json",
+                                         erreur="JSON casse (ligne 3)")
+        self.assertIn("n'arrive pas a lire", texte)
+        self.assertIn("JSON casse", texte)
+        self.assertIn("derniere modification", texte)
+
+    def test_seulement_les_cles_demo_sont_vues(self):
+        texte = compte.diagnostic_config("config.json", contenu={
+            "etoro_api_key": "demo", "etoro_user_key": "demo",
+            "temperature": 0.8})
+        self.assertIn("etoro_api_key, etoro_user_key", texte)
+        self.assertIn("cles DEMO", texte)
+        self.assertIn("etoro_api_key_reel", texte)
+
+    def test_aucune_cle_etoro_du_tout(self):
+        texte = compte.diagnostic_config("config.json",
+                                         contenu={"temperature": 0.8})
+        self.assertIn("aucune cle eToro", texte)
+
+    def test_cles_reel_videes_sont_signalees(self):
+        texte = compte.diagnostic_config("config.json", contenu={
+            "etoro_api_key_reel": "  ",
+            "etoro_user_key_reel": "abc"})
+        self.assertIn("VALEUR VIDE", texte)
+        self.assertIn("etoro_api_key_reel", texte)
+
+    def test_cles_reel_premises_rappellent_le_bouton(self):
+        texte = compte.diagnostic_config("config.json", contenu={
+            "etoro_api_key_reel": "a", "etoro_user_key_reel": "b"})
+        self.assertIn("Rafra\u00eechir", texte)
+        self.assertIn("relance Stella", texte)
+
+
 class TesterAffichage(unittest.TestCase):
     def setUp(self):
         with _reponse(PORTEFEUILLE_REEL):

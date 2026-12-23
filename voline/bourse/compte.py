@@ -44,6 +44,48 @@ def est_configure(config: dict) -> bool:
     return bool(k["api_key"] and k["user_key"])
 
 
+# ---- aider vif quand la cle ne se fait pas voir ----------------------------
+
+def diagnostic_config(chemin: str, contenu=None, erreur: str = "") -> str:
+    """Le message doux du panneau quand la cle Reel ne se fait pas
+    voir, mais PRECIS : ou vit le config.json, ce qu'on y a reellement
+    lu (fichier absent, JSON casse, quelles cles eToro), et quoi
+    faire. Fonction pure : stella lit le fichier, ici on ne fait que
+    parler — plus jamais une erreur avalee en silence."""
+    suite = ("Cree une cle environnement \u00ab Reel \u00bb (Lecture seule "
+             "suffit) dans Settings > Trading > API Key Management, puis "
+             "range-la dans config.json : \"etoro_api_key_reel\" et "
+             "\"etoro_user_key_reel\". Une cle = un seul environnement : "
+             "garde ta cle demo pour les protections. "
+             "Puis clique sur Rafra\u00eechir ici.")
+    if erreur:
+        return (f"Je n'arrive pas a lire ton config.json ({chemin}) : "
+                f"{erreur}. Une virgule ou un guillemet s'est probablement "
+                f"perdu a la derniere modification.\n{suite}")
+    if contenu is None:
+        return (f"Je ne trouve pas config.json (je cherche ici : "
+                f"{chemin}).\n{suite}")
+    cles = sorted(c for c in contenu if "etoro" in str(c).lower())
+    if "etoro_api_key_reel" in contenu or "etoro_user_key_reel" in contenu:
+        vides = [c for c in ("etoro_api_key_reel", "etoro_user_key_reel")
+                 if not str(contenu.get(c) or "").strip()]
+        if vides:
+            return (f"J'ai bien lu ton config.json : les cles "
+                    f"{', '.join(vides)} y sont mais VALEUR VIDE — colle "
+                    f"bien les deux valeurs complete.\n{suite}")
+        return ("Les cles Reel sont dans ton config.json mais je ne les "
+                "ai pas trouvees au chargement : clique sur Rafra\u00eechir, "
+                f"ou relance Stella.\n{suite}")
+    if cles:
+        return ("J'ai bien lu ton config.json, et j'y vois comme cles "
+                f"eToro : {', '.join(cles)} — ce sont les cles DEMO. "
+                "Il me manque les cles de l'environnement Reel : "
+                "\"etoro_api_key_reel\" et \"etoro_user_key_reel\" "
+                f"(attention au nom exact).\n{suite}")
+    return (f"J'ai bien lu ton config.json ({chemin}), mais il ne "
+            f"contient aucune cle eToro du tout.\n{suite}")
+
+
 # ---- la lecture ------------------------------------------------------------
 
 def lire_compte(k: dict) -> dict:
