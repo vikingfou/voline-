@@ -113,17 +113,17 @@ def _envoyer(chemin: str, k: dict, donnees: dict) -> str:
 
 def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
                  achat: bool = True, levier: int = 1,
-                 prix: float = None, taux_stop: float = None,
-                 taux_profit: float = None) -> dict:
+                 prix: float = None, stop: float = None,
+                 objectif: float = None) -> dict:
     """Un ordre au marche sur le compte REEL de vif : `montant` dollars
     (pas des unites) sur l'instrument, avec le `levier` choisi par vif.
     ATTENTION : chez eToro, montant x levier = l'exposition, et elle a
     un MINIMUM (~1000 $) — 50 $ exigent donc au moins x20, x1 ne passe
-    que pour ~1000 $. `prix` = dernier prix du graphique (requis des
-    qu'un stop est necessaire). `taux_stop` / `taux_profit` = les
-    pourcentages choisis par vif, en fractions (0.05 = 5 %) ; sans
-    taux_stop, le stop de securite de 20 % s'applique des que eToro
-    l'exige (levier > 1 ou vente). Achat = buy, Vente = sellShort
+    que pour ~1000 $. `stop` / `objectif` = les PRIX exacts tapes par
+    vif (les pourcentages n'ont pas passe chez eToro : vif a decide de
+    regler en prix) ; sans `stop`, le stop de securite de 20 %
+    s'applique des que eToro l'exige (levier > 1 ou vente), calcule sur
+    `prix` = dernier cours du graphique. Achat = buy, Vente = sellShort
     (eToro v2 refuse « sell » a l'ouverture, verifie par son erreur
     400). Renvoie la reponse eToro (dict). Leve RuntimeError en
     francais si eToro refuse, ValueError si la demande est bancale."""
@@ -140,10 +140,33 @@ def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
         raise ValueError(
             "Levier inconnu : eToro propose "
             + ", ".join(str(l) for l in LEVIERS) + ".")
-    for nom, taux in (("stop", taux_stop), ("take profit", taux_profit)):
-        if taux is not None and not (0 < float(taux) < 0.9):
+    # Ses protections, en PRIX tapes par lui : on verifie au moins
+    # qu'ils sont positifs, et qu'ils sont du bon cote si on connait
+    # le dernier cours (inutile d'envoyer a eToro un stop qui ne
+    # protege rien).
+    try:
+        stop = float(stop) if stop is not None else None
+        objectif = float(objectif) if objectif is not None else None
+    except (TypeError, ValueError):
+        raise ValueError("Stop/objectif : je n'ai pas su lire le prix.")
+    if prix and float(prix) > 0:
+        prix = float(prix)
+        if stop is not None and ((achat and stop >= prix)
+                                 or (not achat and stop <= prix)):
+            cote = "au-dessus" if achat else "au-dessous"
             raise ValueError(
-                f"Le pourcentage de {nom} doit etre entre 0 et 90 %.")
+                f"Le stop doit etre {cote} du dernier cours "
+                f"({_prix_fr(prix)}), sinon il ne protege rien.")
+        if objectif is not None and ((achat and objectif <= prix)
+                                     or (not achat and objectif >= prix)):
+            cote = "au-dessus" if achat else "au-dessous"
+            raise ValueError(
+                f"L'objectif doit etre {cote} du dernier cours "
+                f"({_prix_fr(prix)}).")
+    if (stop is not None and stop <= 0) or \
+            (objectif is not None and objectif <= 0):
+        raise ValueError("Stop/objectif : un prix negatif ne veut "
+                         "rien dire.")
     corps = {
         "action": "open",
         # eToro v2 : ouvrir une vente a decouvert se dit « sellShort »
@@ -154,30 +177,49 @@ def ouvrir_ordre(k: dict, instrument_id: int, montant: float,
         "amount": montant,
         "leverage": levier,
     }
-    # Les protections, en prix depuis le dernier cours du graphique :
-    # le stop de vif s'il l'a choisi, sinon le stop de securite de
-    # 20 % des que eToro l'exige (levier > 1 ou vente a decouvert).
-    besoin_stop = levier > 1 or not achat or taux_stop is not None
-    if besoin_stop or taux_profit is not None:
+    # Le stop : celui de vif s'il l'a tape, sinon le stop de securite
+    # de 20 % des que eToro l'exige (levier > 1 ou vente a decouvert),
+    # calcule depuis le dernier cours du graphique.
+    besoin_stop = levier > 1 or not achat
+    if stop is not None:
+        corps["stopLossRate"] = round(stop, 5)
+    elif besoin_stop:
         if not prix or float(prix) <= 0:
             raise ValueError(
-                "Pour poser stop/objectif (ou avec ce levier), il me "
-                "faut un prix : ouvre d'abord le graphique du symbole.")
-        prix = float(prix)
-        if taux_stop is not None:
-            part = float(taux_stop)
-        elif besoin_stop:
-            part = STOP_AUTO_POURCENT
-        else:
-            part = None
-        if part is not None:
-            corps["stopLossRate"] = round(
-                prix * (1 - part) if achat else prix * (1 + part), 5)
-        if taux_profit is not None:
-            part = float(taux_profit)
-            corps["takeProfitRate"] = round(
-                prix * (1 + part) if achat else prix * (1 - part), 5)
+                "Avec ce levier (ou en vente), eToro exige un stop : "
+                "ouvre d'abord le graphique du symbole, je place le "
+                "stop de securite a partir de son dernier prix.")
+        corps["stopLossRate"] = round(
+            prix_stop_auto(float(prix), achat), 5)
+    if objectif is not None:
+        corps["takeProfitRate"] = round(objectif, 5)
     texte = _envoyer(CHEMIN_ORDRE, k, corps)
+    try:
+        return json.loads(texte)
+    except ValueError:
+        return {"brut": texte}
+
+
+def _prix_fr(valeur: float) -> str:
+    """25 850,30 : format francais pour les messages d'erreur."""
+    return f"{valeur:,.2f}".replace(",", " ").replace(".", ",")
+
+
+# La fermeture d'une position, un clic de vif (SA main, pas celle de
+# VOLINE). Adresse (documentation officielle, guide « market-orders »,
+# et eToro Builders) : on ferme par IDENTIFIANT de position, jamais
+# par un ordre de vente generique.
+CHEMIN_FERMETURE = "/api/v1/trading/execution/market-close-orders/positions"
+
+
+def fermer_position(k: dict, position_id) -> dict:
+    """Ferme TOUTE la position `position_id` au marche, sur le compte
+    REEL de vif (son clic sur la petite croix de Stella, jamais une
+    decision du cerveau). Corps vide = on ferme toutes les unites.
+    Renvoie la reponse eToro (dict). Leve RuntimeError en francais si
+    eToro refuse."""
+    texte = _envoyer(
+        f"{CHEMIN_FERMETURE}/{int(position_id)}", k, {})
     try:
         return json.loads(texte)
     except ValueError:

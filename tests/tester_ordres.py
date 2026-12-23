@@ -149,9 +149,9 @@ class TesterEnvoiOrdre(unittest.TestCase):
         self.assertNotIn("stopLossRate", capture["corps"])
         self.assertNotIn("takeProfitRate", capture["corps"])
 
-    def test_protections_en_pourcentages_sur_un_achat(self):
-        # « stop loss 5 %, take profit 2 % » : calcules en prix depuis
-        # le dernier cours (25000 -> stop 23750, objectif 25500).
+    def test_protections_en_prix_tape_par_vif_sur_un_achat(self):
+        # Les pourcentages n'ont pas passe chez eToro : vif tape le
+        # PRIX exact du stop et de l'objectif, envoye tel quel.
         capture = {}
 
         def fausse_urlopen(demande, timeout=20):
@@ -161,13 +161,13 @@ class TesterEnvoiOrdre(unittest.TestCase):
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
             ordres.ouvrir_ordre(K, 28, 50.0, achat=True, prix=25000.0,
-                                taux_stop=0.05, taux_profit=0.02)
+                                stop=23750.0, objectif=25500.0)
         self.assertEqual(capture["corps"]["stopLossRate"], 23750.0)
         self.assertEqual(capture["corps"]["takeProfitRate"], 25500.0)
 
-    def test_protections_en_pourcentages_sur_une_vente(self):
-        # En vente a decouvert, les pourcentages se retournent : le
-        # stop monte (26250), l'objectif descend (24500).
+    def test_protections_en_prix_sur_une_vente(self):
+        # En vente a decouvert, les prix se retournent : le stop monte
+        # (26250), l'objectif descend (24500) — envoyes tels quels.
         capture = {}
 
         def fausse_urlopen(demande, timeout=20):
@@ -177,24 +177,49 @@ class TesterEnvoiOrdre(unittest.TestCase):
         with mock.patch.object(ordres.urllib.request, "urlopen",
                                fausse_urlopen):
             ordres.ouvrir_ordre(K, 28, 50.0, achat=False, prix=25000.0,
-                                taux_stop=0.05, taux_profit=0.02)
+                                stop=26250.0, objectif=24500.0)
         self.assertEqual(capture["corps"]["stopLossRate"], 26250.0)
         self.assertEqual(capture["corps"]["takeProfitRate"], 24500.0)
 
-    def test_protection_de_folie_est_refusee_avant_denvoyer(self):
+    def test_stop_du_mauvais_cote_refuse_avant_denvoyer(self):
+        # Un stop au-dessus du cours sur un achat ne protege rien :
+        # on le refuse chez nous, avec le prix dit en francais.
         with mock.patch.object(ordres, "_envoyer") as envoyer:
             with self.assertRaises(ValueError) as contexte:
                 ordres.ouvrir_ordre(K, 28, 50.0, achat=True, prix=25000.0,
-                                    taux_stop=0.95)
-            self.assertIn("90 %", str(contexte.exception))
+                                    stop=26000.0)
+            self.assertIn("au-dessus", str(contexte.exception))
+            self.assertIn("25 000,00", str(contexte.exception))
         envoyer.assert_not_called()
 
-    def test_pourcentages_trop_grands_au_profit_refuses(self):
+    def test_objectif_du_mauvais_cote_refuse_avant_denvoyer(self):
+        with mock.patch.object(ordres, "_envoyer") as envoyer:
+            with self.assertRaises(ValueError) as contexte:
+                ordres.ouvrir_ordre(K, 28, 50.0, achat=False, prix=25000.0,
+                                    objectif=26000.0)
+            self.assertIn("au-dessous", str(contexte.exception))
+        envoyer.assert_not_called()
+
+    def test_stop_negatif_refuse(self):
         with mock.patch.object(ordres, "_envoyer") as envoyer:
             with self.assertRaises(ValueError):
                 ordres.ouvrir_ordre(K, 28, 50.0, achat=True, prix=25000.0,
-                                    taux_profit=1.5)
+                                    stop=-5.0)
         envoyer.assert_not_called()
+
+    def test_stop_tape_sans_prix_part_tel_quel(self):
+        # Pas de graphique ouvert : pas de verif de cote possible, mais
+        # le prix tape par vif part quand meme (eToro validera).
+        capture = {}
+
+        def fausse_urlopen(demande, timeout=20):
+            capture["corps"] = json.loads(demande.data.decode("utf-8"))
+            return _reponse_fausse(REPONSE_ORDRE.encode("utf-8"))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            ordres.ouvrir_ordre(K, 28, 50.0, achat=True, stop=23750.0)
+        self.assertEqual(capture["corps"]["stopLossRate"], 23750.0)
 
     def test_le_montant_du_clavier_est_accepte(self):
         with mock.patch.object(ordres, "_envoyer",
@@ -280,6 +305,63 @@ class TesterGardesFous(unittest.TestCase):
                                return_value="pas du json"):
             reponse = ordres.ouvrir_ordre(K, 28, 50.0)
         self.assertIn("brut", reponse)
+
+
+class TesterFermeture(unittest.TestCase):
+    """La petite croix : fermer une position d'un clic, SA main
+    (jamais appelee par le cerveau)."""
+
+    def test_la_fermeture_part_sur_la_bonne_adresse(self):
+        capture = {}
+
+        def fausse_urlopen(demande, timeout=20):
+            capture["url"] = demande.full_url
+            capture["corps"] = demande.data.decode("utf-8")
+            return _reponse_fausse(b"{}")
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            reponse = ordres.fermer_position(K, 1621284697)
+        # On ferme par IDENTIFIANT de position (doc officielle), sur
+        # le REEL : jamais de /demo/ dans le chemin.
+        self.assertIn("/api/v1/trading/execution/market-close-orders/"
+                      "positions/1621284697", capture["url"])
+        self.assertNotIn("demo", capture["url"])
+        # Corps vide = toute la position se ferme.
+        self.assertEqual(json.loads(capture["corps"]), {})
+        self.assertEqual(reponse, {})
+
+    def test_fermeture_illisible_ne_plante_pas(self):
+        def fausse_urlopen(demande, timeout=20):
+            return _reponse_fausse(b"pas du json")
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            reponse = ordres.fermer_position(K, 42)
+        self.assertIn("brut", reponse)
+
+    def test_fermeture_403_parle_de_la_permission_ecriture(self):
+        def fausse_urlopen(demande, timeout=20):
+            raise urllib.error.HTTPError(
+                demande.full_url, 403, "Forbidden", {}, io.BytesIO(b"{}"))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            with self.assertRaises(RuntimeError) as attrs:
+                ordres.fermer_position(K, 42)
+        self.assertIn("Ecriture", str(attrs.exception))
+
+    def test_fermeture_400_rapporte_la_raison(self):
+        def fausse_urlopen(demande, timeout=20):
+            raise urllib.error.HTTPError(
+                demande.full_url, 400, "Bad Request", {},
+                io.BytesIO(b'{"detail": "position already closed"}'))
+
+        with mock.patch.object(ordres.urllib.request, "urlopen",
+                               fausse_urlopen):
+            with self.assertRaises(RuntimeError) as attrs:
+                ordres.fermer_position(K, 42)
+        self.assertIn("position already closed", str(attrs.exception))
 
 
 if __name__ == "__main__":

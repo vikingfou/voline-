@@ -19,11 +19,13 @@ K = {"api_key": "cle-reel-lecture", "user_key": "cle-personnelle-reel"}
 PORTEFEUILLE_REEL = """{"clientPortfolio": {"positions": [
   {"positionID": 987654321, "instrumentID": 28, "isBuy": true,
    "openRate": 25850.3, "amount": 200, "initialAmountInDollars": 200,
+   "currentRate": 25900.1, "netProfit": 12.4,
    "stopLossRate": 24000.0, "takeProfitRate": 0,
    "isNoStopLoss": false, "isNoTakeProfit": true,
    "isTslEnabled": false, "openDateTime": "2026-12-22T21:30:00Z"},
   {"positionID": 987654322, "instrumentID": 1001, "isBuy": false,
    "openRate": 255.4, "amount": 120, "initialAmountInDollars": 120,
+   "currentRate": 254.9, "netProfit": -3.1,
    "stopLossRate": 0.0001, "takeProfitRate": 240.0,
    "isNoStopLoss": false, "isNoTakeProfit": false,
    "isTslEnabled": true, "openDateTime": "2026-12-22T22:10:00Z"}
@@ -79,6 +81,27 @@ class TesterLectureCompte(unittest.TestCase):
         self.assertIsNone(deuxieme["stop"])     # sentinelle 0.0001
         self.assertEqual(deuxieme["profit"], 240.0)
         self.assertTrue(deuxieme["suiveur"])
+
+    def test_le_gain_flottant_est_garde(self):
+        # eToro raconte lui-meme le P/L (currentRate + netProfit) : on
+        # le garde tel quel, sans jamais inventer un chiffre.
+        with _reponse(PORTEFEUILLE_REEL):
+            compte_lu = compte.lire_compte(K)
+        premiere, deuxieme = compte_lu["positions"]
+        self.assertEqual(premiere["cours"], 25900.1)
+        self.assertEqual(premiere["gagne"], 12.4)
+        self.assertEqual(deuxieme["gagne"], -3.1)
+
+    def test_lorthographe_camelcase_est_lue_aussi(self):
+        # La doc Builders note positionId / investedAmount : les deux
+        # orthographes se lisent, aucune position ne se perd.
+        cru = PORTEFEUILLE_REEL.replace(
+            '"positionID": 987654321', '"positionId": 987654321').replace(
+            '"initialAmountInDollars": 200', '"investedAmount": 200')
+        with _reponse(cru):
+            compte_lu = compte.lire_compte(K)
+        self.assertEqual(compte_lu["positions"][0]["id"], 987654321)
+        self.assertEqual(compte_lu["positions"][0]["montant"], 200.0)
 
     def test_la_bonne_adresse_est_demandee(self):
         with mock.patch.object(compte.etoro, "_demander",
@@ -193,6 +216,47 @@ class TesterDiagnosticConfig(unittest.TestCase):
             "etoro_api_key_reel": "a", "etoro_user_key_reel": "b"})
         self.assertIn("Rafra\u00eechir", texte)
         self.assertIn("relance Stella", texte)
+
+
+class TesterProfitsFlottants(unittest.TestCase):
+    """Combien il gagne ou perd, dit par eToro, affiche tel quel."""
+
+    def setUp(self):
+        with _reponse(PORTEFEUILLE_REEL):
+            self.compte_lu = compte.lire_compte(K)
+        self.premiere, self.deuxieme = self.compte_lu["positions"]
+
+    def test_le_profit_se_raconte_avec_son_signe(self):
+        self.assertEqual(compte.profit_texte(self.premiere), "+12,40 $")
+        self.assertEqual(compte.profit_texte(self.deuxieme), "-3,10 $")
+
+    def test_sans_valeur_on_ninvente_rien(self):
+        self.assertIsNone(compte.profit_texte(
+            {"gagne": None}))
+        self.assertIsNone(compte.profit_texte({}))
+
+    def test_le_total_des_flottants(self):
+        self.assertEqual(compte.profit_total_texte(self.compte_lu),
+                         "+9,30 $")
+
+    def test_total_vide_sans_valeur(self):
+        self.assertIsNone(compte.profit_total_texte(
+            {"cash": 100.0, "positions": [{"gagne": None}],
+             "miroirs": 0}))
+
+    def test_la_ligne_de_position_porte_son_gain(self):
+        with _reponse(NOMS_REEL):
+            noms = compte.noms_instruments([28, 1001], K)
+        ligne = compte.ligne_position(self.premiere, noms)
+        self.assertIn("+12,40 $", ligne)
+        self.assertIn("NASDAQ 100", ligne)
+        self.assertIn("entree 25 850,30", ligne)
+
+    def test_la_description_dit_le_total(self):
+        with _reponse(NOMS_REEL):
+            noms = compte.noms_instruments([28, 1001], K)
+        texte = compte.decrire_compte(self.compte_lu, noms)
+        self.assertIn("En cours (non realise) : +9,30 $", texte)
 
 
 class TesterAffichage(unittest.TestCase):

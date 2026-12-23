@@ -126,13 +126,23 @@ def lire_compte(k: dict) -> dict:
     propres = []
     for p in cru:
         try:
+            # eToro note parfois positionId / investedAmount (camelCase,
+            # doc Builders) et parfois positionID / amount : on lit les
+            # deux orthographes, aucune position ne se perd pour un
+            # detail de casse.
             propres.append({
-                "id": int(p.get("positionID") or 0),
+                "id": int(p.get("positionID") or p.get("positionId")
+                          or 0),
                 "instrument": int(p.get("instrumentID") or 0),
                 "sens": "achat" if p.get("isBuy") else "vente",
                 "entree": float(p.get("openRate") or 0.0),
                 "montant": float(p.get("initialAmountInDollars")
+                                 or p.get("investedAmount")
                                  or p.get("amount") or 0.0),
+                "cours": (float(p["currentRate"])
+                          if p.get("currentRate") is not None else None),
+                "gagne": (float(p["netProfit"])
+                          if p.get("netProfit") is not None else None),
                 "stop": (None if p.get("isNoStopLoss")
                          else float(p.get("stopLossRate") or 0.0) or None),
                 "profit": (None if p.get("isNoTakeProfit")
@@ -197,31 +207,64 @@ def solde_texte(compte_lu: dict) -> str:
     return _argent(compte_lu.get("cash") or 0.0)
 
 
+def profit_texte(position: dict):
+    """Le gain/perte FLOTTANT d'une position, tel que le raconte eToro
+    (netProfit) : « +12,40 $ » ou « -3,10 $ ». None si eToro n'a pas
+    donne la valeur (on n'invente jamais un chiffre)."""
+    gagne = position.get("gagne")
+    if gagne is None:
+        return None
+    signe = "+" if gagne >= 0 else "-"
+    return signe + _argent(abs(float(gagne)))
+
+
+def profit_total_texte(compte_lu: dict):
+    """La somme des gains/pertes flottants de toutes les positions :
+    « +9,30 $ », ou None si eToro n'a donne aucune valeur."""
+    valeurs = [p.get("gagne") for p in compte_lu.get("positions", [])
+               if p.get("gagne") is not None]
+    if not valeurs:
+        return None
+    total = sum(float(v) for v in valeurs)
+    signe = "+" if total >= 0 else "-"
+    return signe + _argent(abs(total))
+
+
+def ligne_position(position: dict, noms: dict) -> str:
+    """Une position en une ligne lisible d'un coup d'oeil :
+    « NASDAQ 100 · achat · +12,40 $ · 200,00 $ a l'entree · entree
+    25 850,30 · stop 24 000,00 · objectif 27 190,00 »."""
+    p = position
+    nom = noms.get(p["instrument"], f"instrument {p['instrument']}")
+    morceaux = [nom, p["sens"]]
+    flottant = profit_texte(p)
+    if flottant is not None:
+        morceaux.append(flottant)
+    morceaux.append(f"{_argent(p['montant'])} a l'entree")
+    morceaux.append(f"entree {_prix(p['entree'])}")
+    if p["stop"] is not None:
+        morceaux.append(f"stop {_prix(p['stop'])}"
+                        + (" (suiveur)" if p["suiveur"] else ""))
+    elif p["suiveur"]:
+        # eToro dit « stop suiveur » mais cache le prix (sentinelle)
+        morceaux.append("stop suiveur")
+    if p["profit"] is not None:
+        morceaux.append(f"objectif {_prix(p['profit'])}")
+    return " \u00b7 ".join(morceaux)
+
+
 def lignes_positions(compte_lu: dict, noms: dict) -> list:
-    """Une ligne par position reelle, lisible d'un coup d'oeil :
-    « NASDAQ 100 · achat · 350,00 $ a l'entree · entree 27 744,90
-    · stop 30 519,39 · objectif 27 190,00 »."""
-    lignes = []
-    for p in compte_lu.get("positions", []):
-        nom = noms.get(p["instrument"], f"instrument {p['instrument']}")
-        morceaux = [nom, p["sens"],
-                    f"{_argent(p['montant'])} a l'entree",
-                    f"entree {_prix(p['entree'])}"]
-        if p["stop"] is not None:
-            morceaux.append(f"stop {_prix(p['stop'])}"
-                            + (" (suiveur)" if p["suiveur"] else ""))
-        elif p["suiveur"]:
-            # eToro dit « stop suiveur » mais cache le prix (sentinelle)
-            morceaux.append("stop suiveur")
-        if p["profit"] is not None:
-            morceaux.append(f"objectif {_prix(p['profit'])}")
-        lignes.append(" \u00b7 ".join(morceaux))
-    return lignes
+    """Une ligne par position reelle (voir ligne_position)."""
+    return [ligne_position(p, noms)
+            for p in compte_lu.get("positions", [])]
 
 
 def decrire_compte(compte_lu: dict, noms: dict) -> str:
     """Le compte entier en texte, pour le tchat (et les tests)."""
     morceaux = [f"Solde reel : {solde_texte(compte_lu)}"]
+    flottant = profit_total_texte(compte_lu)
+    if flottant is not None:
+        morceaux.append(f"En cours (non realise) : {flottant}")
     positions = compte_lu.get("positions", [])
     if not positions:
         morceaux.append("Aucune position ouverte sur ton compte reel.")

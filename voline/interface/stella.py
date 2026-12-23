@@ -239,30 +239,31 @@ class Stella:
         tk.Label(barre, text="levier", font=POLICE_PETITE,
                  fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="right")
-        # Ses protections en POURCENTAGE, decide avec vif : « stop loss
-        # 5 %, take profit 2 % » — calculees en prix depuis le dernier
-        # cours du graphique, dans le bon sens selon achat ou vente.
+        # Ses protections en PRIX, decide avec vif : les pourcentages
+        # n'ont pas passe chez eToro, donc il tape le prix EXACT du stop
+        # et de l'objectif — envoyes tels quels a eToro. Vides = pas de
+        # protection (sauf si eToro l'exige : stop de securite auto).
         config_un_clic = self._config_graphique()
-        self.champ_profit = tk.Entry(
-            barre, width=4, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+        self.champ_objectif = tk.Entry(
+            barre, width=8, bg=COULEURS["saisie"], fg=COULEURS["texte"],
             font=POLICE_PETITE, insertbackground=COULEURS["texte"],
             relief="flat", highlightthickness=1,
             highlightbackground=COULEURS["bordure"], justify="right")
-        self.champ_profit.insert(0, str(
-            config_un_clic.get("profit_un_clic", 2)))
-        self.champ_profit.pack(side="right", padx=(6, 2))
-        tk.Label(barre, text="profit %", font=POLICE_PETITE,
+        self.champ_objectif.insert(0, str(
+            config_un_clic.get("prix_objectif_un_clic", "")))
+        self.champ_objectif.pack(side="right", padx=(6, 2))
+        tk.Label(barre, text="objectif", font=POLICE_PETITE,
                  fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="right")
         self.champ_stop = tk.Entry(
-            barre, width=4, bg=COULEURS["saisie"], fg=COULEURS["texte"],
+            barre, width=8, bg=COULEURS["saisie"], fg=COULEURS["texte"],
             font=POLICE_PETITE, insertbackground=COULEURS["texte"],
             relief="flat", highlightthickness=1,
             highlightbackground=COULEURS["bordure"], justify="right")
         self.champ_stop.insert(0, str(
-            config_un_clic.get("stop_un_clic", 5)))
+            config_un_clic.get("prix_stop_un_clic", "")))
         self.champ_stop.pack(side="right", padx=(6, 2))
-        tk.Label(barre, text="stop %", font=POLICE_PETITE,
+        tk.Label(barre, text="stop", font=POLICE_PETITE,
                  fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="right")
 
@@ -925,6 +926,8 @@ class Stella:
 
     def _construire_compte(self, cadre):
         self._chargement_compte = False
+        self._fermeture_en_cours = False
+        self._tache_compte = None
         ligne = tk.Frame(cadre, bg=COULEURS["panneau"])
         ligne.pack(fill="x", padx=10, pady=(0, 2))
         self.etat_compte = tk.Label(ligne, text="", font=("Segoe UI", 14,
@@ -932,7 +935,11 @@ class Stella:
                                     fg=COULEURS["texte"],
                                     bg=COULEURS["panneau"])
         self.etat_compte.pack(side="left")
-        tk.Label(ligne, text="  lecture seule : tu d\u00e9cides, elle regarde",
+        # Ce qu'il gagne ou perd, EN FLOTTANT, raconte a cote du solde.
+        self.etat_profit = tk.Label(ligne, text="", font=POLICE_PETITE,
+                                    bg=COULEURS["panneau"])
+        self.etat_profit.pack(side="left", padx=(10, 0), pady=(6, 0))
+        tk.Label(ligne, text="  tes clics, son affichage",
                  font=POLICE_PETITE, fg=COULEURS["sombre"],
                  bg=COULEURS["panneau"]).pack(side="left", pady=(6, 0))
         tk.Button(ligne, text="Rafra\u00eechir",
@@ -941,27 +948,41 @@ class Stella:
                   bg=COULEURS["panneau_clair"], fg=COULEURS["sombre"],
                   activebackground=COULEURS["violet"],
                   activeforeground="white").pack(side="right")
-        self.liste_compte = tk.Listbox(
-            cadre, height=4, font=POLICE_PETITE, borderwidth=0,
-            highlightthickness=0, activestyle="none",
-            bg=COULEURS["panneau"], fg=COULEURS["sombre"])
-        self.liste_compte.pack(fill="x", padx=10, pady=(0, 10))
+        # Une RANGE par position : la ligne + une petite croix rouge
+        # pour fermer d'un clic (SA main, comme Achat/Vente).
+        self.cadre_positions = tk.Frame(cadre, bg=COULEURS["panneau"])
+        self.cadre_positions.pack(fill="x", padx=10, pady=(0, 10))
         self.charger_compte()
 
-    def charger_compte(self):
+    def charger_compte(self, auto=False):
         """Son compte REEL, dans un fil a part (comme le graphique :
-        jamais geler la fenetre pendant le telechargement en 4G)."""
+        jamais geler la fenetre pendant le telechargement en 4G).
+        `auto` = le rafraichissement tout seul : plus discret, et il
+        n'ecrase JAMAIS le panneau par une erreur passagere."""
         if self._chargement_compte:
             return
         from voline.bourse import compte
         config = self._config_graphique()
         if not compte.est_configure(config):
-            self._afficher_compte(None, self._consigne_cles_reel())
+            if not auto:
+                self._afficher_compte(None, self._consigne_cles_reel())
             return
         self._chargement_compte = True
-        self.etat_compte.configure(text="chargement...")
-        threading.Thread(target=self._telecharger_compte,
+        if not auto:
+            self.etat_compte.configure(text="chargement...")
+        threading.Thread(target=self._telecharger_compte, args=(auto,),
                          daemon=True).start()
+
+    def _reprogrammer_compte(self):
+        """Le temps reel : le panneau se rafraichit tout seul toutes
+        les 15 secondes (dans le quota eToro : 4 demandes/minute)."""
+        if self._tache_compte is not None:
+            try:
+                self.racine.after_cancel(self._tache_compte)
+            except Exception:
+                pass
+        self._tache_compte = self.racine.after(
+            15000, lambda: self.charger_compte(auto=True))
 
     def _consigne_cles_reel(self):
         """Le message quand la cle Reel ne se fait pas voir — mais
@@ -987,7 +1008,7 @@ class Stella:
                                "en accolades")
         return compte.diagnostic_config(chemin, contenu=lu)
 
-    def _telecharger_compte(self):
+    def _telecharger_compte(self, auto=False):
         from voline.bourse import compte
         k = compte.cles_reel(self._config_graphique())
         try:
@@ -995,33 +1016,146 @@ class Stella:
             noms = compte.noms_instruments(
                 [p["instrument"] for p in compte_lu["positions"]], k)
         except Exception as erreur:
-            self.racine.after(0, self._afficher_compte, None, str(erreur))
+            self.racine.after(0, self._afficher_compte, None, str(erreur),
+                              auto)
             return
-        self.racine.after(0, self._afficher_compte, (compte_lu, noms), None)
+        self.racine.after(0, self._afficher_compte, (compte_lu, noms),
+                          None, auto)
 
-    def _afficher_compte(self, paquet, erreur_texte):
+    def _afficher_compte(self, paquet, erreur_texte, auto=False):
         """Le resultat arrive du fil : on repeint le panneau ici, sur
         le fil de l'interface. Les erreurs se voient DANS le panneau
-        (jamais avalees en silence, lecon des cles sans permission)."""
+        (jamais avalees en silence) — SAUF en rafraichissement auto :
+        la on garde le panneau precedent plutot que de l'effacer pour
+        un rate passager de la 4G."""
         self._chargement_compte = False
-        self.liste_compte.delete(0, "end")
+        self._reprogrammer_compte()
+        for enfant in self.cadre_positions.winfo_children():
+            enfant.destroy()
         if erreur_texte:
+            if auto:
+                return   # le panneau d'avant reste affiche
             self.etat_compte.configure(text="echec", fg=COULEURS["rouge"])
-            self.liste_compte.insert("end", erreur_texte)
+            tk.Label(self.cadre_positions, text=erreur_texte,
+                     font=POLICE_PETITE, fg=COULEURS["rouge"],
+                     bg=COULEURS["panneau"],
+                     justify="left").pack(anchor="w")
             return
         from voline.bourse import compte
         compte_lu, noms = paquet
         self.etat_compte.configure(text=compte.solde_texte(compte_lu),
                                    fg=COULEURS["texte"])
-        lignes = compte.lignes_positions(compte_lu, noms)
-        if lignes:
-            for ligne in lignes:
-                self.liste_compte.insert("end", ligne)
+        # Son gain/perte FLOTTANT total, en couleur, a cote du solde.
+        flottant = compte.profit_total_texte(compte_lu)
+        if flottant is not None:
+            couleur = COULEURS["vert"] if flottant.startswith("+") \
+                else COULEURS["rouge"]
+            self.etat_profit.configure(text=f"P/L {flottant}",
+                                       fg=couleur)
         else:
-            self.liste_compte.insert("end", "(aucune position ouverte)")
+            self.etat_profit.configure(text="")
+        positions = compte_lu.get("positions", [])
+        if positions:
+            for p in positions:
+                self._rangee_position(p, noms)
+        else:
+            tk.Label(self.cadre_positions, text="(aucune position ouverte)",
+                     font=POLICE_PETITE, fg=COULEURS["sombre"],
+                     bg=COULEURS["panneau"]).pack(anchor="w")
             if compte_lu.get("miroirs"):
-                self.liste_compte.insert(
-                    "end", f"(+ {compte_lu['miroirs']} copie(s) de trading)")
+                tk.Label(self.cadre_positions,
+                         text=f"(+ {compte_lu['miroirs']} copie(s) de trading)",
+                         font=POLICE_PETITE, fg=COULEURS["sombre"],
+                         bg=COULEURS["panneau"]).pack(anchor="w")
+
+    def _rangee_position(self, position, noms):
+        """Une ligne de position + SA petite croix rouge : vif ferme
+        d'un clic (SA main, jamais une decision de VOLINE)."""
+        from voline.bourse import compte
+        rangee = tk.Frame(self.cadre_positions, bg=COULEURS["panneau"])
+        rangee.pack(fill="x")
+        flottant = compte.profit_texte(position)
+        couleur = COULEURS["sombre"]
+        if flottant is not None:
+            couleur = COULEURS["vert"] if flottant.startswith("+") \
+                else COULEURS["rouge"]
+        tk.Label(rangee, text=compte.ligne_position(position, noms),
+                 font=POLICE_PETITE, fg=couleur,
+                 bg=COULEURS["panneau"]).pack(side="left")
+        nom = noms.get(position["instrument"],
+                       f"instrument {position['instrument']}")
+        tk.Button(rangee, text="\u2715", relief="flat", cursor="hand2",
+                  font=POLICE_PETITE, padx=4, fg=COULEURS["rouge"],
+                  bg=COULEURS["panneau"],
+                  activebackground=COULEURS["panneau_clair"],
+                  activeforeground=COULEURS["rouge"],
+                  command=lambda: self.clic_fermer(
+                      position["id"], nom)).pack(side="right")
+
+    def clic_fermer(self, position_id, nom):
+        """La croix : vif ferme SA position d'un clic. Comme Achat et
+        Vente, c'est SA main — le cerveau ne l'appelle jamais. Toute
+        erreur se raconte dans le tchat (jamais un silence)."""
+        try:
+            from voline.bourse import compte
+            config = self._config_graphique()
+            if not compte.est_configure(config):
+                self.afficher("Pour fermer une position, il me faut ta "
+                              "cle Reel (Lecture + Ecriture) dans "
+                              "config.json.", "systeme")
+                return
+            if self._fermeture_en_cours:
+                self.afficher("Une fermeture est deja en cours : un "
+                              "instant.", "systeme")
+                return
+            self._fermeture_en_cours = True
+            self.afficher(f"\u00b7 Fermeture de {nom} (position n\u00b0 "
+                          f"{position_id}) : parti (ton clic, ta main).",
+                          "systeme")
+            threading.Thread(target=self._fermer_position_fond,
+                             args=(config, position_id, nom),
+                             daemon=True).start()
+        except Exception as erreur:
+            self._fermeture_en_cours = False
+            self.afficher(f"\u274c La croix a bute : {erreur}", "systeme")
+
+    def _fermer_position_fond(self, config, position_id, nom):
+        from voline.bourse import compte, ordres
+        k = compte.cles_reel(config)
+        try:
+            reponse = ordres.fermer_position(k, position_id)
+        except Exception as erreur:
+            self.racine.after(0, self._apres_fermeture,
+                              position_id, nom, None, str(erreur))
+            return
+        self.racine.after(0, self._apres_fermeture,
+                          position_id, nom, reponse, None)
+
+    def _apres_fermeture(self, position_id, nom, reponse, erreur):
+        """Le sort de la fermeture se voit dans le tchat, et le panneau
+        se met a jour tout seul quelques secondes plus tard."""
+        self._fermeture_en_cours = False
+        import json
+        if erreur:
+            self.afficher(f"\u274c Fermeture impossible ({nom}) : {erreur}",
+                          "systeme")
+            return
+        try:
+            cru = json.dumps(reponse, ensure_ascii=False)[:300]
+        except (TypeError, ValueError):
+            cru = str(reponse)[:300]
+        self.afficher(f"\U0001f534 {nom} : fermeture demandee (position "
+                      f"n\u00b0 {position_id}, ton clic, ta main).\n"
+                      f"\u00b7 reponse eToro : {cru}\n"
+                      "\u00b7 eToro la traite en quelques secondes : le "
+                      "panneau se rafraichit tout seul.", "systeme")
+        self.charger_compte()
+        # Et on reverifie 5 secondes plus tard : la position doit avoir
+        # disparu du panneau (comme le suivi d'ordre, adieu le flou).
+        minuteur = threading.Timer(
+            5.0, lambda: self.racine.after(0, self.charger_compte))
+        minuteur.daemon = True
+        minuteur.start()
 
     # ---- le one-clic trading de vif (SA main) ------------------------------
 
@@ -1054,31 +1188,31 @@ class Stella:
             self._ordre_en_cours = False
             self.afficher(f"\u274c Le bouton a bute : {erreur}", "systeme")
 
-    def _pourcent_du_champ(self, champ):
-        """Un pourcentage tape par vif ("5" ou "5,5", vide = aucun)
-        en fraction (5 -> 0.05), ou None avec un message visible."""
-        brut = champ.get().strip().replace(",", ".")
+    def _prix_du_champ(self, champ):
+        """Un prix tape par vif ("23750" ou "23 750,5", vide = aucun)
+        en float, ou None avec un message visible."""
+        brut = champ.get().strip().replace(",", ".").replace(" ", "")
         if not brut:
             return None
         try:
-            part = float(brut)
+            prix = float(brut)
         except ValueError:
-            self.etat_graphique.configure(text="pourcent invalide")
+            self.etat_graphique.configure(text="prix invalide")
             return "invalide"   # distinct de None (= pas de protection)
-        if part <= 0:
+        if prix <= 0:
             return None   # vide de sens : pas de protection a ce niveau
-        return part / 100.0
+        return prix
 
     def _lancer_ordre(self, achat: bool):
         from voline.bourse import compte, ordres
         montant = self._montant_un_clic()
         if montant is None:
             return
-        taux_stop = self._pourcent_du_champ(self.champ_stop)
-        if taux_stop == "invalide":
+        prix_stop = self._prix_du_champ(self.champ_stop)
+        if prix_stop == "invalide":
             return
-        taux_profit = self._pourcent_du_champ(self.champ_profit)
-        if taux_profit == "invalide":
+        prix_objectif = self._prix_du_champ(self.champ_objectif)
+        if prix_objectif == "invalide":
             return
         config = self._config_graphique()
         if not compte.est_configure(config):
@@ -1091,27 +1225,27 @@ class Stella:
         self._ordre_en_cours = True
         sens = "ACHAT" if achat else "VENTE"
         protections = ""
-        if taux_stop is not None:
-            protections += f" stop {taux_stop * 100:g} %"
-        if taux_profit is not None:
-            protections += f" objectif {taux_profit * 100:g} %"
+        if prix_stop is not None:
+            protections += f" stop {prix_stop:g}"
+        if prix_objectif is not None:
+            protections += f" objectif {prix_objectif:g}"
         self.etat_graphique.configure(
             text=f"ordre {sens} {montant:g} $ (x{self.levier_choisi.get()})"
                  f"{protections} en cours...")
         threading.Thread(target=self._envoyer_ordre,
                          args=(config, symbole, montant, achat,
                                self.levier_choisi.get(),
-                               taux_stop, taux_profit),
+                               prix_stop, prix_objectif),
                          daemon=True).start()
 
     def _envoyer_ordre(self, config, symbole, montant, achat, levier,
-                       taux_stop, taux_profit):
+                       prix_stop, prix_objectif):
         from voline.bourse import compte, etoro, ordres
         k = compte.cles_reel(config)
         identifiant = None
-        # Le dernier prix du graphique : il sert a placer les
-        # protections en prix (stop/objectif, ou le stop de securite
-        # quand eToro l'exige : levier > 1, vente).
+        # Le dernier prix du graphique : il sert a placer le stop de
+        # securite quand eToro l'exige (levier > 1, vente) et a
+        # verifier que le stop/objectif tapes sont du bon cote.
         prix = self._dernier_prix_vivant \
             or (self._bougies[-1].get("fermeture") if self._bougies
                 else None)
@@ -1123,19 +1257,19 @@ class Stella:
                     "verifie son orthographe (ex. NSDQ100, BTC, AAPL).")
             reponse = ordres.ouvrir_ordre(k, identifiant, montant, achat,
                                           levier, prix,
-                                          taux_stop, taux_profit)
+                                          prix_stop, prix_objectif)
         except Exception as erreur:
             self.racine.after(0, self._apres_ordre, symbole, montant,
                               achat, identifiant, None, str(erreur), prix,
-                              taux_stop, taux_profit)
+                              prix_stop, prix_objectif)
             return
         self.racine.after(0, self._apres_ordre, symbole, montant,
                           achat, identifiant, reponse, None, prix,
-                          taux_stop, taux_profit)
+                          prix_stop, prix_objectif)
 
     def _apres_ordre(self, symbole, montant, achat, identifiant,
-                     reponse, erreur, prix=None, taux_stop=None,
-                     taux_profit=None):
+                     reponse, erreur, prix=None, prix_stop=None,
+                     prix_objectif=None):
         """Le retour de l'ordre arrive du fil : on raconte TOUT dans le
         tchat (ordre parti, prix, erreurs ET protections), jamais un
         silence."""
@@ -1152,10 +1286,10 @@ class Stella:
         from voline import configuration
         habitudes = {"montant_un_clic": montant,
                      "levier_un_clic": int(self.levier_choisi.get() or 1)}
-        if taux_stop is not None:
-            habitudes["stop_un_clic"] = round(taux_stop * 100, 2)
-        if taux_profit is not None:
-            habitudes["profit_un_clic"] = round(taux_profit * 100, 2)
+        if prix_stop is not None:
+            habitudes["prix_stop_un_clic"] = prix_stop
+        if prix_objectif is not None:
+            habitudes["prix_objectif_un_clic"] = prix_objectif
         configuration.enregistrer_valeurs(habitudes)
         self.etat_graphique.configure(
             text=f"{sens} {montant:g} $ envoy\u00e9")
@@ -1180,28 +1314,25 @@ class Stella:
                  f"de {symbole}{qui} (ton clic, ta main).")
         if identifiant_ordre:
             coeur += f" Ordre n\u00b0 {identifiant_ordre}."
-        # Les protections, dites avec leurs PRIX calcules : le stop de
-        # vif s'il a rempli le champ, sinon le stop de securite des
-        # que eToro l'exige (levier > 1 ou vente).
+        # Les protections, dites avec leurs PRIX : ceux tapes par vif,
+        # ou le stop de securite des que eToro l'exige (levier > 1 ou
+        # vente).
         from voline.bourse import ordres
-        if prix and (taux_stop is not None or taux_profit is not None
-                     or int(self.levier_choisi.get() or 1) > 1
-                     or not achat):
-            part = taux_stop if taux_stop is not None \
-                else ordres.STOP_AUTO_POURCENT
-            prix_stop = float(prix) * (1 - part) if achat \
-                else float(prix) * (1 + part)
-            coeur += (f" Stop a {prix_stop:,.2f}"
-                      .replace(",", " ").replace(".", ",")
-                      + (f" ({part * 100:g} %)" if taux_stop is not None
-                         else " (securite)"))
-            if taux_profit is not None:
-                prix_profit = float(prix) * (1 + taux_profit) if achat \
-                    else float(prix) * (1 - taux_profit)
-                coeur += (f" · objectif a {prix_profit:,.2f}"
-                          .replace(",", " ").replace(".", ",")
-                          + f" ({taux_profit * 100:g} %)")
-            coeur += "."
+        morceaux = []
+        if prix_stop is not None:
+            morceaux.append(f"Stop a {prix_stop:,.2f}"
+                            .replace(",", " ").replace(".", ","))
+        elif prix and (int(self.levier_choisi.get() or 1) > 1
+                       or not achat):
+            morceaux.append(
+                f"Stop de securite a "
+                f"{ordres.prix_stop_auto(float(prix), achat):,.2f}"
+                .replace(",", " ").replace(".", ","))
+        if prix_objectif is not None:
+            morceaux.append(f"objectif a {prix_objectif:,.2f}"
+                            .replace(",", " ").replace(".", ","))
+        if morceaux:
+            coeur += " " + " \u00b7 ".join(morceaux) + "."
         if statut:
             coeur += f" Statut eToro : {statut}."
         # La reponse brute (courte) se voit TOUJOURS : plus jamais un
@@ -1524,4 +1655,9 @@ class Stella:
     def quitter(self):
         self._fermer_volet()
         self._arreter_flux()
+        if getattr(self, "_tache_compte", None) is not None:
+            try:
+                self.racine.after_cancel(self._tache_compte)
+            except Exception:
+                pass
         self.racine.destroy()
