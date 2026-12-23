@@ -1,0 +1,178 @@
+"""Tests du compte REEL de vif dans Stella : lire son solde et ses
+positions en lecture seule, traduire les identifiants en jolis noms.
+Tout se passe en memoire : aucune vraie connexion, et le module ne
+sait STRICTEMENT rien faire d'autre que regarder (jamais d'ordre,
+jamais de modification, jamais un centime qui bouge)."""
+
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from voline.bourse import compte
+
+K = {"api_key": "cle-reel-lecture", "user_key": "cle-personnelle-reel"}
+
+PORTEFEUILLE_REEL = """{"clientPortfolio": {"positions": [
+  {"positionID": 987654321, "instrumentID": 28, "isBuy": true,
+   "openRate": 25850.3, "amount": 200, "initialAmountInDollars": 200,
+   "stopLossRate": 24000.0, "takeProfitRate": 0,
+   "isNoStopLoss": false, "isNoTakeProfit": true,
+   "isTslEnabled": false, "openDateTime": "2026-12-22T21:30:00Z"},
+  {"positionID": 987654322, "instrumentID": 1001, "isBuy": false,
+   "openRate": 255.4, "amount": 120, "initialAmountInDollars": 120,
+   "stopLossRate": 0.0001, "takeProfitRate": 240.0,
+   "isNoStopLoss": false, "isNoTakeProfit": false,
+   "isTslEnabled": true, "openDateTime": "2026-12-22T22:10:00Z"}
+], "credit": 734.55}, "mirrors": [{"mirrorID": 777}]}"""
+
+NOMS_REEL = """{"instrumentDisplayDatas": [
+  {"instrumentID": 28, "instrumentDisplayName": "NASDAQ 100",
+   "symbolFull": "NSDQ100"},
+  {"instrumentID": 1001, "instrumentDisplayName": "Apple",
+   "symbolFull": "AAPL"}
+]}"""
+
+
+def _reponse(texte):
+    return mock.patch.object(compte.etoro, "_demander", return_value=texte)
+
+
+class TesterCles(unittest.TestCase):
+    def test_cles_reel_separees_de_la_demo(self):
+        config = {"etoro_api_key": "demo", "etoro_user_key": "demo",
+                  "etoro_api_key_reel": "reel",
+                  "etoro_user_key_reel": "reel-user"}
+        k = compte.cles_reel(config)
+        self.assertEqual(k, {"api_key": "reel", "user_key": "reel-user"})
+
+    def test_cles_absentes_sans_plantoir(self):
+        k = compte.cles_reel({})
+        self.assertEqual(k, {"api_key": "", "user_key": ""})
+        self.assertFalse(compte.est_configure({}))
+
+    def test_est_configure(self):
+        self.assertTrue(compte.est_configure(
+            {"etoro_api_key_reel": "a", "etoro_user_key_reel": "b"}))
+        self.assertFalse(compte.est_configure(
+            {"etoro_api_key_reel": "a"}))   # une cle toute seule ne suffit pas
+
+
+class TesterLectureCompte(unittest.TestCase):
+    def test_le_compte_est_lu_au_propre(self):
+        with _reponse(PORTEFEUILLE_REEL):
+            compte_lu = compte.lire_compte(K)
+        self.assertEqual(compte_lu["cash"], 734.55)
+        self.assertEqual(compte_lu["miroirs"], 1)
+        self.assertEqual(len(compte_lu["positions"]), 2)
+        premiere, deuxieme = compte_lu["positions"]
+        self.assertEqual(premiere["instrument"], 28)
+        self.assertEqual(premiere["sens"], "achat")
+        self.assertEqual(premiere["entree"], 25850.3)
+        self.assertEqual(premiere["montant"], 200.0)
+        self.assertEqual(premiere["stop"], 24000.0)
+        self.assertIsNone(premiere["profit"])   # isNoTakeProfit
+        self.assertEqual(deuxieme["sens"], "vente")
+        self.assertIsNone(deuxieme["stop"])     # sentinelle 0.0001
+        self.assertEqual(deuxieme["profit"], 240.0)
+        self.assertTrue(deuxieme["suiveur"])
+
+    def test_la_bonne_adresse_est_demandee(self):
+        with mock.patch.object(compte.etoro, "_demander",
+                               return_value=PORTEFEUILLE_REEL) as demande:
+            compte.lire_compte(K)
+        chemin = demande.call_args[0][0]
+        self.assertIn("/api/v1/trading/info/portfolio", chemin)
+        self.assertNotIn("demo", chemin)   # le REEL, pas la copie
+
+    def test_reponse_illisible(self):
+        with _reponse("pas du json"):
+            with self.assertRaises(RuntimeError):
+                compte.lire_compte(K)
+
+    def test_une_position_etrange_ne_bloque_pas_les_autres(self):
+        # un champ devenu fou (eToro renvoie parfois des betises) :
+        # cette position saute, l'autre reste lisible
+        cru = PORTEFEUILLE_REEL.replace(
+            '"openRate": 25850.3', '"openRate": {"fou": true}')
+        with _reponse(cru):
+            compte_lu = compte.lire_compte(K)
+        self.assertEqual(len(compte_lu["positions"]), 1)
+
+    def test_compte_vide(self):
+        with _reponse('{"clientPortfolio": {"positions": []}, "credit": 1000}'):
+            compte_lu = compte.lire_compte(K)
+        self.assertEqual(compte_lu, {"cash": 1000.0, "positions": [],
+                                     "miroirs": 0})
+
+
+class TesterNomsInstruments(unittest.TestCase):
+    def test_les_identifiants_deviennent_des_noms(self):
+        with _reponse(NOMS_REEL):
+            noms = compte.noms_instruments([28, 1001, 28], K)
+        self.assertEqual(noms, {28: "NASDAQ 100", 1001: "Apple"})
+
+    def test_une_seule_demande_pour_tous(self):
+        with mock.patch.object(compte.etoro, "_demander",
+                               return_value=NOMS_REEL) as demande:
+            compte.noms_instruments([28, 1001], K)
+        params = demande.call_args[0][2]
+        self.assertEqual(params["instrumentIds"], "28,1001")
+
+    def test_rien_a_demander_rien_dit(self):
+        with _reponse(NOMS_REEL) as demande:
+            self.assertEqual(compte.noms_instruments([], K), {})
+        demande.assert_not_called()
+
+    def test_reponse_sans_noms(self):
+        with _reponse("{}"):
+            self.assertEqual(compte.noms_instruments([28], K), {})
+
+
+class TesterAffichage(unittest.TestCase):
+    def setUp(self):
+        with _reponse(PORTEFEUILLE_REEL):
+            self.compte_lu = compte.lire_compte(K)
+        with _reponse(NOMS_REEL):
+            self.noms = compte.noms_instruments([28, 1001], K)
+
+    def test_solde_en_francais(self):
+        self.assertEqual(compte.solde_texte(self.compte_lu), "734,55 $")
+
+    def test_les_noms_remplacent_les_numeros(self):
+        lignes = compte.lignes_positions(self.compte_lu, self.noms)
+        self.assertIn("NASDAQ 100", lignes[0])
+        self.assertIn("Apple", lignes[1])
+        self.assertNotIn("instrument 28", lignes[0])
+
+    def test_sans_nom_on_affiche_le_numero(self):
+        lignes = compte.lignes_positions(self.compte_lu, {})
+        self.assertIn("instrument 28", lignes[0])
+
+    def test_la_ligne_dit_tout(self):
+        lignes = compte.lignes_positions(self.compte_lu, self.noms)
+        self.assertIn("achat", lignes[0])
+        self.assertIn("200,00 $ a l'entree", lignes[0])
+        self.assertIn("entree 25 850,30", lignes[0])
+        self.assertIn("stop 24 000,00", lignes[0])
+        self.assertNotIn("objectif", lignes[0])   # pas de take profit
+        self.assertIn("suiveur", lignes[1])       # stop suiveur signale
+        self.assertIn("objectif 240,00", lignes[1])
+
+    def test_description_complete(self):
+        texte = compte.decrire_compte(self.compte_lu, self.noms)
+        self.assertIn("Solde reel : 734,55 $", texte)
+        self.assertIn("2 position(s)", texte)
+        self.assertIn("1 copie(s) de trading", texte)
+
+    def test_compte_vide_dit_rien_de_position(self):
+        vide = {"cash": 1000.0, "positions": [], "miroirs": 0}
+        texte = compte.decrire_compte(vide, {})
+        self.assertIn("Aucune position ouverte", texte)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -126,6 +126,14 @@ class Stella:
         cadre_capital.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         self._construire_capital(cadre_capital)
 
+        # Le vrai compte de vif, juste dessous : il voit son solde et
+        # ses positions reelles depuis Stella. LECTURE SEULE : la cle
+        # qui alimente ce panneau n'a que la permission Lecture, et le
+        # module ne sait rien faire d'autre que regarder.
+        cadre_compte = self._panneau(gauche, "Mon compte eToro (r\u00e9el)")
+        cadre_compte.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        self._construire_compte(cadre_compte)
+
         # --- colonne de droite : historique + tchat ------------------------
         droite = tk.Frame(principal, bg=COULEURS["fond"])
         droite.grid(row=0, column=1, sticky="nsew")
@@ -846,6 +854,90 @@ class Stella:
         self._rafraichir_capital()
         self.afficher(message, "systeme")
 
+    # ---- son vrai compte eToro (lecture seule) -------------------------------
+
+    def _construire_compte(self, cadre):
+        self._chargement_compte = False
+        ligne = tk.Frame(cadre, bg=COULEURS["panneau"])
+        ligne.pack(fill="x", padx=10, pady=(0, 2))
+        self.etat_compte = tk.Label(ligne, text="", font=("Segoe UI", 14,
+                                                          "bold"),
+                                    fg=COULEURS["texte"],
+                                    bg=COULEURS["panneau"])
+        self.etat_compte.pack(side="left")
+        tk.Label(ligne, text="  lecture seule : tu d\u00e9cides, elle regarde",
+                 font=POLICE_PETITE, fg=COULEURS["sombre"],
+                 bg=COULEURS["panneau"]).pack(side="left", pady=(6, 0))
+        tk.Button(ligne, text="Rafra\u00eechir",
+                  command=self.charger_compte, relief="flat",
+                  cursor="hand2", font=POLICE_PETITE,
+                  bg=COULEURS["panneau_clair"], fg=COULEURS["sombre"],
+                  activebackground=COULEURS["violet"],
+                  activeforeground="white").pack(side="right")
+        self.liste_compte = tk.Listbox(
+            cadre, height=4, font=POLICE_PETITE, borderwidth=0,
+            highlightthickness=0, activestyle="none",
+            bg=COULEURS["panneau"], fg=COULEURS["sombre"])
+        self.liste_compte.pack(fill="x", padx=10, pady=(0, 10))
+        self.charger_compte()
+
+    def charger_compte(self):
+        """Son compte REEL, dans un fil a part (comme le graphique :
+        jamais geler la fenetre pendant le telechargement en 4G)."""
+        if self._chargement_compte:
+            return
+        from voline.bourse import compte
+        config = self._config_graphique()
+        if not compte.est_configure(config):
+            self._afficher_compte(None,
+                "Pour voir ton compte r\u00e9el ici, cr\u00e9e une cl\u00e9 eToro "
+                "environnement \u00ab R\u00e9el \u00bb (Lecture seule suffit) dans "
+                "Settings > Trading > API Key Management, puis range-la "
+                "dans config.json : etoro_api_key_reel et "
+                "etoro_user_key_reel. Une cl\u00e9 = un seul environnement : "
+                "garde ta cl\u00e9 d\u00e9mo pour les protections.")
+            return
+        self._chargement_compte = True
+        self.etat_compte.configure(text="chargement...")
+        threading.Thread(target=self._telecharger_compte,
+                         daemon=True).start()
+
+    def _telecharger_compte(self):
+        from voline.bourse import compte
+        k = compte.cles_reel(self._config_graphique())
+        try:
+            compte_lu = compte.lire_compte(k)
+            noms = compte.noms_instruments(
+                [p["instrument"] for p in compte_lu["positions"]], k)
+        except Exception as erreur:
+            self.racine.after(0, self._afficher_compte, None, str(erreur))
+            return
+        self.racine.after(0, self._afficher_compte, (compte_lu, noms), None)
+
+    def _afficher_compte(self, paquet, erreur_texte):
+        """Le resultat arrive du fil : on repeint le panneau ici, sur
+        le fil de l'interface. Les erreurs se voient DANS le panneau
+        (jamais avalees en silence, lecon des cles sans permission)."""
+        self._chargement_compte = False
+        self.liste_compte.delete(0, "end")
+        if erreur_texte:
+            self.etat_compte.configure(text="echec", fg=COULEURS["rouge"])
+            self.liste_compte.insert("end", erreur_texte)
+            return
+        from voline.bourse import compte
+        compte_lu, noms = paquet
+        self.etat_compte.configure(text=compte.solde_texte(compte_lu),
+                                   fg=COULEURS["texte"])
+        lignes = compte.lignes_positions(compte_lu, noms)
+        if lignes:
+            for ligne in lignes:
+                self.liste_compte.insert("end", ligne)
+        else:
+            self.liste_compte.insert("end", "(aucune position ouverte)")
+            if compte_lu.get("miroirs"):
+                self.liste_compte.insert(
+                    "end", f"(+ {compte_lu['miroirs']} copie(s) de trading)")
+
     # ---- sa vie de gerante (trades papier autonomes) --------------------------
 
     def _essayer_decision(self, force: bool = False):
@@ -1085,6 +1177,7 @@ class Stella:
         self.discussion.action_protections = self.regler_protections
         self.saluer()
         self.charger_graphique()
+        self.charger_compte()
         self.racine.mainloop()
 
     def _vue_marche(self) -> str:
