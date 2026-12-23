@@ -319,5 +319,137 @@ class TesterOrdres(unittest.TestCase):
         self.assertEqual(ordre["valeur"], 21.5)
 
 
+class TesterChandeliersMaison(unittest.TestCase):
+    """Les creations de VOLINE : le score de retournement, son
+    oscillateur (les croisements comme un stochastique) et l'IVOL."""
+
+    def test_un_marteau_apres_une_baisse_vaut_plus_un(self):
+        marteau = {"ouverture": 100.8, "haut": 101.0, "bas": 95.0,
+                   "fermeture": 101.4}
+        self.assertEqual(indicateurs.score_chandelier(marteau, -0.05), 1.0)
+
+    def test_le_meme_marteau_apres_une_hausse_est_un_pendu(self):
+        marteau = {"ouverture": 100.8, "haut": 101.0, "bas": 95.0,
+                   "fermeture": 101.4}
+        self.assertEqual(indicateurs.score_chandelier(marteau, 0.05), -1.0)
+
+    def test_un_meme_corpus_neutralise_sans_tendance(self):
+        # pas de contexte (marche plat) : la forme ne dit rien
+        marteau = {"ouverture": 100.8, "haut": 101.0, "bas": 95.0,
+                   "fermeture": 101.4}
+        self.assertEqual(indicateurs.score_chandelier(marteau, 0.0), 0.0)
+
+    def test_un_doji_rest_neutre(self):
+        doji = {"ouverture": 100.0, "haut": 100.4, "bas": 99.6,
+                "fermeture": 100.0}
+        self.assertEqual(indicateurs.score_chandelier(doji, -0.05), 0.0)
+
+    def test_etoile_filante_apres_une_hausse_auce_signal_de_sortie(self):
+        # corps de 0,4 : au-dessus du seuil doji (5 % de l'amplitude 6,2),
+        # sinon la bougie serait declaree indecise avant d'etre lue
+        etoile = {"ouverture": 100.0, "haut": 106.0, "bas": 99.8,
+                  "fermeture": 100.4}
+        self.assertEqual(indicateurs.score_chandelier(etoile, 0.05), -1.0)
+
+    def test_l_oscillateur_est_aligne_et_borne(self):
+        bougies = []
+        prix = 100.0
+        for i in range(40):
+            ouverture = prix
+            prix = prix + (-3.0 if i % 2 else 0.3)
+            bougies.append({"ouverture": ouverture, "haut": max(ouverture,
+                            prix) + 0.5, "bas": min(ouverture, prix) - 3.5,
+                            "fermeture": prix})
+        valeurs = indicateurs.oscillateur_chandeliers(bougies, 5, 2)
+        self.assertEqual(len(valeurs["k"]), len(bougies))
+        self.assertEqual(len(valeurs["d"]), len(bougies))
+        for valeur in valeurs["k"] + valeurs["d"]:
+            if valeur is not None:
+                self.assertGreaterEqual(valeur, -100.0)
+                self.assertLessEqual(valeur, 100.0)
+        # les premiers indices n'ont pas assez d'historique : None
+        self.assertIsNone(valeurs["k"][3])
+
+    def test_l_oscillateur_monte_quand_les_marteaux_arrivent(self):
+        bougies = [{"ouverture": 100.0, "haut": 100.5, "bas": 99.5,
+                    "fermeture": 100.0} for _ in range(10)]
+        valeurs = indicateurs.oscillateur_chandeliers(bougies, 5, 2)
+        avant = valeurs["k"][-1]
+        # une chute franche, puis quatre marteaux poses pres du sol :
+        # leur fermeture reste plus bas que celle d'il y a 5 bougies,
+        # sinon le contexte passerait en hausse et chaque marteau
+        # deviendrait un pendu (score -1)
+        bougies.append({"ouverture": 95.0, "haut": 95.6, "bas": 89.0,
+                        "fermeture": 95.4})
+        bougies.extend([{"ouverture": 95.8, "haut": 96.4, "bas": 90.0,
+                         "fermeture": 96.2} for _ in range(4)])
+        apres = indicateurs.oscillateur_chandeliers(bougies, 5, 2)["k"][-1]
+        self.assertGreater(apres, avant)
+
+    def test_l_ivol_reste_entre_0_et_100(self):
+        import random
+        random.seed(3)
+        bougies = []
+        prix = 100.0
+        for i in range(60):
+            ouverture = prix
+            prix = max(1.0, prix + random.uniform(-2, 2))
+            bougies.append({"ouverture": ouverture, "haut": max(ouverture,
+                            prix) + 0.5, "bas": min(ouverture, prix) - 0.5,
+                            "fermeture": prix})
+        valeur = indicateurs.ivol(bougies)
+        self.assertIsNotNone(valeur)
+        self.assertGreaterEqual(valeur, 0.0)
+        self.assertLessEqual(valeur, 100.0)
+
+    def test_l_ivol_est_bas_en_forte_baisse_et_haut_en_forte_hausse(self):
+        baisse = [{"ouverture": 120.0 - i * 1.0, "haut": 121.0 - i * 1.0,
+                   "bas": 118.0 - i * 1.0, "fermeture": 119.0 - i * 1.0}
+                  for i in range(40)]
+        hausse = [{"ouverture": 80.0 + i * 1.0, "haut": 81.0 + i * 1.0,
+                   "bas": 79.0 + i * 1.0, "fermeture": 80.5 + i * 1.0}
+                  for i in range(40)]
+        self.assertLess(indicateurs.ivol(baisse), 30.0)
+        self.assertGreater(indicateurs.ivol(hausse), 70.0)
+
+    def test_la_serie_ivol_coindice_avec_le_calcul_ponctuel(self):
+        import random
+        random.seed(4)
+        bougies = []
+        prix = 100.0
+        for i in range(50):
+            ouverture = prix
+            prix = max(1.0, prix + random.uniform(-1.5, 1.5))
+            bougies.append({"ouverture": ouverture, "haut": max(ouverture,
+                            prix) + 0.4, "bas": min(ouverture, prix) - 0.4,
+                            "fermeture": prix})
+        serie = indicateurs.serie_ivol(bougies)
+        self.assertEqual(len(serie), len(bougies))
+        self.assertIsNone(serie[10])   # pas assez d'historique pour la MACD
+        self.assertAlmostEqual(serie[-1], indicateurs.ivol(bougies),
+                               places=6)
+
+    def test_les_calques_incluent_les_indicateurs_maison(self):
+        import random
+        random.seed(5)
+        bougies = []
+        prix = 100.0
+        for i in range(60):
+            ouverture = prix
+            prix = max(1.0, prix + random.uniform(-1, 1))
+            bougies.append({"ouverture": ouverture, "haut": max(ouverture,
+                            prix) + 0.5, "bas": min(ouverture, prix) - 0.5,
+                            "fermeture": prix, "volume": 1000})
+        calques = indicateurs.calques(bougies, {
+            "ivol": {"actif": True}, "reversal": {"actif": True}})
+        self.assertIn("ivol", calques["panneaux"])
+        self.assertIn("reversal", calques["panneaux"])
+        # eteints : absents
+        calques = indicateurs.calques(bougies, {
+            "ivol": {"actif": False}, "reversal": {"actif": False}})
+        self.assertNotIn("ivol", calques["panneaux"])
+        self.assertNotIn("reversal", calques["panneaux"])
+
+
 if __name__ == "__main__":
     unittest.main()

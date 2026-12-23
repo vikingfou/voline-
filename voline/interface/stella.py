@@ -54,7 +54,8 @@ DELAI_MAJ_MS = 30_000            # le graphique se rafraichit tout seul,
 # voix (« mets le rsi a 21 »), par vif OU par VOLINE elle-meme.
 LIBELLES_INDICATEURS = {"mm": "MM", "bollinger": "Bollinger",
                         "volume": "Volume", "rsi": "RSI",
-                        "macd": "MACD", "stochastique": "Stoch"}
+                        "macd": "MACD", "stochastique": "Stoch",
+                        "ivol": "IVOL", "reversal": "Retournem."}
 PARAMS_INDICATEURS = {
     "mm": ("periode",),
     "bollinger": ("periode", "ecarts"),
@@ -62,10 +63,12 @@ PARAMS_INDICATEURS = {
     "rsi": ("periode",),
     "macd": ("rapide", "lente", "signal"),
     "stochastique": ("periode", "lissage_k", "lissage_d"),
+    "ivol": (),
+    "reversal": ("periode", "lissage"),
 }
 PETITS_NOMS_PARAMS = {"lissage_k": "K", "lissage_d": "D",
                       "periode": "per", "ecarts": "ec", "rapide": "rap",
-                      "lente": "lent", "signal": "sig"}
+                      "lente": "lent", "signal": "sig", "lissage": "lis"}
 
 
 class Stella:
@@ -433,6 +436,11 @@ class Stella:
             return (f"Stochastique({reglage.get('periode', 14)}, "
                     f"{reglage.get('lissage_k', reglage.get('lissage', 3))}, "
                     f"{reglage.get('lissage_d', 3)})")
+        if nom == "ivol":
+            return "IVOL"
+        if nom == "reversal":
+            return (f"Retournement({reglage.get('periode', 9)}, "
+                    f"{reglage.get('lissage', 3)})")
         return LIBELLES_INDICATEURS.get(nom, nom)
 
     def regler_indicateur(self, texte: str):

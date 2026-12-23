@@ -43,6 +43,11 @@ REGLAGES_DEFAUTS = {
     "macd": {"actif": False, "rapide": 12, "lente": 26, "signal": 9},
     "stochastique": {"actif": False, "periode": 14,
                      "lissage_k": 3, "lissage_d": 3},
+    # Les deux creations maison (inexistantes chez eToro) :
+    # l'IVOL, son indice personnel de 0 a 100, et l'oscillateur de
+    # retournement, nourri par les marteaux et les pendus.
+    "ivol": {"actif": False},
+    "reversal": {"actif": False, "periode": 9, "lissage": 3},
 }
 
 
@@ -276,7 +281,172 @@ def calques(bougies: list, reglages: dict) -> dict:
     reglage = reglages.get("volume") or {}
     if reglage.get("actif") and volumes_actifs(bougies):
         panneaux["volume"] = volumes(bougies)
+    reglage = reglages.get("ivol") or {}
+    if reglage.get("actif"):
+        panneaux["ivol"] = serie_ivol(bougies)
+    reglage = reglages.get("reversal") or {}
+    if reglage.get("actif"):
+        panneaux["reversal"] = oscillateur_chandeliers(
+            bougies, int(reglage.get("periode", 9)),
+            int(reglage.get("lissage", 3)))
     return {"superposes": superposes, "panneaux": panneaux}
+
+
+# ---- les creations maison de VOLINE ----------------------------------------
+
+def score_chandelier(bougie: dict, variation_recente: float) -> float:
+    """Le retournement que raconte UNE bougie, note entre -2 et +2.
+
+    Un MARTEAU (longue ombre basse, petit corps en haut) apres une
+    baisse : +1. Un PENDU (meme forme) apres une hausse : -1.
+    L'etoile filante (longue ombre haute) suit la meme logique inversee.
+    Un doji (corps minuscule) : 0, personne ne sait. La variation
+    recente (fermeture contre fermeture d'il y a 5 bougies) donne le
+    contexte : la meme forme ne veut pas dire la meme chose selon la
+    tendance qui l'a precedee."""
+    ouverture = float(bougie.get("ouverture") or 0.0)
+    fermeture = float(bougie.get("fermeture") or 0.0)
+    haut = float(bougie.get("haut") or 0.0)
+    bas = float(bougie.get("bas") or 0.0)
+    corps = abs(fermeture - ouverture)
+    amplitude = haut - bas
+    if amplitude <= 0:
+        return 0.0
+    ombre_basse = min(ouverture, fermeture) - bas
+    ombre_haute = haut - max(ouverture, fermeture)
+    baisse = variation_recente <= -0.01
+    hausse = variation_recente >= 0.01
+
+    # Doji : indecision. Seuil volontairement bas (5 %) pour ne pas
+    # avaler les vrais marteaux, dont le corps est souvent petit.
+    if corps <= 0.05 * amplitude:
+        return 0.0
+    if ombre_basse >= 2.0 * corps and ombre_haute <= corps:
+        if baisse:
+            return 1.0        # marteau apres une baisse : rebond possible
+        if hausse:
+            return -1.0       # pendu apres une hausse : prudence
+    if ombre_haute >= 2.0 * corps and ombre_basse <= corps:
+        if hausse:
+            return -1.0       # etoile filante apres une hausse
+        if baisse:
+            return 1.0        # marteau inverse apres une baisse
+    return 0.0
+
+
+def oscillateur_chandeliers(bougies: list, periode: int = 9,
+                            lissage: int = 3) -> dict:
+    """L'oscillateur de retournement, fait maison : un stochastique,
+    mais nourri par les CHANDELIERS de retournement au lieu du prix.
+
+    Chaque bougie est notee entre -2 et +2 (marteau, pendu, etoile
+    filante, doji) ; la moyenne glissante de ces notes, amplifiee,
+    donne %K entre -100 et +100 ; %D est %K lisse. Les CROISEMENTS
+    se lisent comme un stochastique : %K qui passe au-dessus de %D
+    en terrain negatif = les marteaux gagnent du terrain ; l'inverse,
+    ce sont les pendus qui reprennent la main."""
+    notes = []
+    fermetures_liste = fermetures(bougies)
+    for i, bougie in enumerate(bougies):
+        if i < 5 or not fermetures_liste[i - 5]:
+            notes.append(None)
+            continue
+        variation = (fermetures_liste[i] - fermetures_liste[i - 5]) \
+            / fermetures_liste[i - 5]
+        notes.append(score_chandelier(bougie, variation))
+    k = _serie_glissante(notes, periode,
+                         lambda f: None if any(x is None for x in f)
+                         else (sum(f) / len(f)) * 50.0)
+    d = _lisser(k, lissage)
+    return {"k": k, "d": d}
+
+
+def ivol(bougies: list) -> float:
+    """L'Indice VOLINE : SON chiffre a elle, de 0 a 100, la reponse
+    condensee a une seule question — est-ce le moment d'entrer ?
+
+    50 = neutre. En dessous de 30 : terrain d'achat. Au-dessus de 70 :
+    terrain de sortie. Il assemble quatre voix avec des poids doigts
+    : la tendance (prix contre MM20, poids 30), le momentum (MACD
+    contre son signal, poids 25), la temperature (RSI, poids 25) et
+    la position dans les Bollinger (poids 20)."""
+    if len(bougies) < 2:
+        return None
+    prix = bougies[-1].get("fermeture")
+    if not prix:
+        return None
+    score = 0.0
+    mm = moyenne_mobile(bougies, 20)
+    if mm:
+        score += 30.0 if prix > mm else -30.0
+    macd_dernier = macd(bougies, 12, 26, 9)
+    ligne = _dernier_valeur(macd_dernier["ligne"])
+    signal = _dernier_valeur(macd_dernier["signal"])
+    if ligne is not None and signal is not None:
+        score += 25.0 if ligne > signal else -25.0
+    valeur_rsi = rsi(bougies, 14)
+    if valeur_rsi is not None:
+        score += max(-25.0, min(25.0, (valeur_rsi - 50.0) * 0.5))
+    bandes = bollinger(bougies, 20, 2)
+    haute = _dernier_valeur(bandes["superieure"])
+    basse = _dernier_valeur(bandes["inferieure"])
+    if haute is not None and basse is not None and haute > basse:
+        position = (prix - basse) / (haute - basse)
+        score += max(-20.0, min(20.0, (position - 0.5) * 40.0))
+    return max(0.0, min(100.0, 50.0 + score))
+
+
+def serie_ivol(bougies: list) -> list:
+    """L'IVOL a chaque instant, aligne sur les bougies (None tant qu'il
+    n'y a pas assez d'historique pour que les quatre voix parlent).
+
+    Les composantes sont calculees UNE fois sur toute la liste (elles
+    sont causales : la valeur a l'index i ne depend que des bougies
+    passees, donc c'est exactement le meme chiffre qu'en recalculant
+    sur chaque tranche — mais en une fraction de seconde au lieu de
+    plusieurs secondes, ce qui compte a chaque rafraichissement du
+    graphique)."""
+    n = len(bougies)
+    if n < 2:
+        return [None] * n
+    fermetures_liste = fermetures(bougies)
+    mm = _serie_glissante(fermetures_liste, 20, _moyenne_fenetre)
+    m = macd(bougies, 12, 26, 9)
+    rsis = _serie_glissante(fermetures_liste, 15,
+                            lambda w: rsi_de_fermetures(w, 14))
+    bandes = bollinger(bougies, 20, 2)
+    serie = []
+    for i in range(n):
+        if i + 1 < 26:   # la MACD lente exige 26 bougies
+            serie.append(None)
+            continue
+        serie.append(_ivol_de(
+            fermetures_liste[i], mm[i], m["ligne"][i], m["signal"][i],
+            rsis[i], bandes["superieure"][i], bandes["inferieure"][i]))
+    return serie
+
+
+def _ivol_de(prix, mm, ligne, signal, valeur_rsi, haute, basse) -> float:
+    """L'assemblage des quatre voix en un chiffre de 0 a 100."""
+    score = 0.0
+    if mm:
+        score += 30.0 if prix > mm else -30.0
+    if ligne is not None and signal is not None:
+        score += 25.0 if ligne > signal else -25.0
+    if valeur_rsi is not None:
+        score += max(-25.0, min(25.0, (valeur_rsi - 50.0) * 0.5))
+    if haute is not None and basse is not None and haute > basse:
+        position = (prix - basse) / (haute - basse)
+        score += max(-20.0, min(20.0, (position - 0.5) * 40.0))
+    return max(0.0, min(100.0, 50.0 + score))
+
+
+def _dernier_valeur(serie: list):
+    """Le dernier point non-None d'une serie (None sinon)."""
+    for valeur in reversed(serie or []):
+        if valeur is not None:
+            return valeur
+    return None
 
 
 def _serie_glissante(valeurs: list, fenetre: int, calcul) -> list:
@@ -332,13 +502,18 @@ NOMS_INDICATEURS = {
     "macd": "macd",
     "stochastique": "stochastique", "stoch": "stochastique",
     "stochastiques": "stochastique",
+    "ivol": "ivol", "indice voline": "ivol", "indice": "ivol",
+    "reversal": "reversal", "retournement": "reversal",
+    "oscillateur": "reversal", "chandeliers": "reversal",
+    "marteau": "reversal",
 }
 
 # Le nom du parametre par defaut quand vif donne juste un nombre
-# (absent pour le volume, qui n'a aucun parametre a regler).
+# (absent pour le volume et l'IVOL, qui n'ont aucun parametre).
 PARAMETRE_DEFAUT = {"mm": "periode", "bollinger": "periode",
                     "rsi": "periode", "macd": "rapide",
-                    "stochastique": "periode", "volume": None}
+                    "stochastique": "periode", "volume": None,
+                    "reversal": "periode", "ivol": None}
 
 PARAMETRES_PAR_INDICATEUR = {
     "mm": {"periode"},

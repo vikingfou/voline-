@@ -107,6 +107,16 @@ def lectures_indicateurs(bougies: list) -> list:
         else:
             position = "entre les bandes"
         lignes.append(f"- Bollinger(20,2) : le prix est {position}")
+    # Ses deux creations maison sont TOUJOURS dans son briefing :
+    # c'est avec elles qu'elle apprend a se repérer.
+    ivol_valeur = indicateurs.ivol(bougies)
+    if ivol_valeur is not None:
+        lignes.append(f"- IVOL (ton indice) : {ivol_valeur:.0f}")
+    reversal = indicateurs.oscillateur_chandeliers(bougies)
+    k = _dernier(reversal["k"])
+    d = _dernier(reversal["d"])
+    if k is not None:
+        lignes.append(f"- Retournement(9,3) : %K {k:.0f}, %D {(d or 0):.0f}")
     return lignes
 
 
@@ -178,6 +188,37 @@ def lignes_indicateurs(bougies: list, reglages: dict,
                 f"- Stochastique({periode},{lissage_k},{lissage_d}) : %K "
                 f"{k:.1f}".replace(".", ",")
                 + f", %D {valeurs['d'][-1]:.1f}".replace(".", ","))
+    reglage = reglages.get("ivol") or {}
+    if reglage.get("actif"):
+        valeur = indicateurs.ivol(bougies)
+        if valeur is not None:
+            if valeur <= 30:
+                zone = "terrain d'achat (en dessous de 30)"
+            elif valeur >= 70:
+                zone = "terrain de sortie (au-dessus de 70)"
+            else:
+                zone = "zone neutre"
+            lignes.append(f"- IVOL (ton indice) : "
+                          f"{valeur:.0f} ({zone})".replace(".", ","))
+    reglage = reglages.get("reversal") or {}
+    if reglage.get("actif"):
+        periode = int(reglage.get("periode", 9))
+        lissage = int(reglage.get("lissage", 3))
+        valeurs = indicateurs.oscillateur_chandeliers(bougies, periode,
+                                                      lissage)
+        k = valeurs["k"][-1]
+        d = valeurs["d"][-1]
+        if k is not None:
+            if k > (d or 0):
+                sens = "les marteaux gagnent"
+            elif k < (d or 0):
+                sens = "les pendus gagnent"
+            else:
+                sens = "equilibre, aucun des deux ne mene"
+            lignes.append(
+                f"- Retournement({periode},{lissage}) : %K "
+                f"{k:.0f}, %D {(d or 0):.0f} ({sens})"
+                .replace(".", ","))
     return lignes
 
 

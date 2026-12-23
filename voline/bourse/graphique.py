@@ -36,11 +36,15 @@ PAS_ZOOM = 1.15            # la molette agrandit/retr recit d'autant
 PART_PANNEAUX = 0.35
 HAUTEUR_PANNEAU_MIN = 40
 
-# L'ordre d'empilement des sous-panneaux, du haut vers le bas.
-ORDRE_PANNEAUX = ("rsi", "macd", "stochastique", "volume")
+# L'ordre d'empilement des sous-panneaux, du haut vers le bas. Les
+# deux derniers sont les creations maison de VOLINE.
+ORDRE_PANNEAUX = ("rsi", "macd", "stochastique", "volume",
+                  "ivol", "reversal")
 
 TITRES_PANNEAUX = {"rsi": "RSI", "macd": "MACD",
-                   "stochastique": "Stochastique", "volume": "Volume"}
+                   "stochastique": "Stochastique", "volume": "Volume",
+                   "ivol": "IVOL (indice Voline)",
+                   "reversal": "Retournement (marteaux/pendus)"}
 
 
 # ---- calculs purs (testables hors ligne) ---------------------------------
@@ -418,6 +422,37 @@ if tk is not None:
             elif nom == "volume":
                 self._peindre_volume(donnees, debut_index, centres,
                                      y_debut, y_fin)
+            elif nom == "ivol":
+                self._peindre_ivol(donnees, debut_index, centres,
+                                   y_debut, y_fin)
+            elif nom == "reversal":
+                self._peindre_reversal(donnees, debut_index, centres,
+                                       y_debut, y_fin)
+
+        def _peindre_ivol(self, valeurs: list, debut_index: int, centres,
+                          y_debut: int, y_fin: int):
+            """L'Indice VOLINE, 0-100 : en dessous de 30 c'est son
+            terrain d'achat, au-dessus de 70 son terrain de sortie."""
+            self._peindre_niveau(y_debut, y_fin, 30.0)
+            self._peindre_niveau(y_debut, y_fin, 70.0)
+            self._peindre_ligne(valeurs, centres, 0.0, 100.0,
+                                y_debut, y_fin, self.couleurs["violet"])
+
+        def _peindre_reversal(self, donnees: dict, debut_index: int,
+                              centres, y_debut: int, y_fin: int):
+            """L'oscillateur de retournement, de -100 a +100 : la ligne
+            du zero est le champ de bataille marteaux/pendus."""
+            tranche_k = self._tranche(donnees.get("k", []), debut_index)
+            tranche_d = self._tranche(donnees.get("d", []), debut_index)
+            y_zero = position_y_zone(0.0, -100.0, 100.0, y_debut, y_fin)
+            self.create_line(MARGE_GAUCHE, y_zero,
+                             (self.winfo_width() or 800) - MARGE_DROITE,
+                             y_zero, fill=self.couleurs["bordure"],
+                             dash=(3, 3))
+            self._peindre_ligne(tranche_k, centres, -100.0, 100.0,
+                                y_debut, y_fin, self.couleurs["violet"])
+            self._peindre_ligne(tranche_d, centres, -100.0, 100.0,
+                                y_debut, y_fin, "#d29922")
 
         def _tranche(self, serie: list, debut_index: int) -> list:
             """La partie de la serie alignee sur la fenetre visible."""
